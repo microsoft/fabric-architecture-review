@@ -107,9 +107,23 @@ workspace identity only) and FCA's `focus` table (the resource identifier and `T
 are kept, values are discarded in memory, and no cost column is selected). User identities, activity details
 and sharer details are not read. [Native evidence](native-evidence.md) lists each read.
 
+Capacity fit (OPS-011 and OPS-012) adds two narrow reads:
+
+- FUAM's `capacity_metrics_by_timepoint`: per reviewed capacity over the review window, only three
+  aggregates are kept: the share of time points above the SKU limit, the share above the headroom
+  threshold, and the 95th-percentile load as a share of the SKU, with the number of time points and
+  days. No compute value, individual time point or item is stored.
+- FCA's `quota_fabric` joined to `subscriptions`: the latest `CapacityQuota` limit and usage, in capacity
+  units, for each subscription and region of a capacity mapped in `scope__capacity_arm_resource_ids`. No
+  cost, meter or reservation column is selected.
+
+Recovery readiness stores what you declare for critical workspaces, including the recovery procedure
+link, in the review configuration and the Gold tables.
+
 The review never runs DAX or best-practice analysis, VertiPaq or XMLA statistics,
 refresh or job history, or financial and Azure automation collectors, and it does not
-collect activity logs; it reads FUAM's own aggregated data.
+collect activity logs; it reads FUAM's own aggregated data. It never reads a price or a cost
+to suggest a SKU.
 
 ### Optional targeted-review orchestration
 

@@ -11,7 +11,16 @@ secured model. Follow this guide to connect the model, approve readers and verif
 
 ## What owners see
 
+- **Fix first:** failed controls by severity, with the number of affected items, and the signals
+  marked for review.
 - Findings for their workspaces, with recommended actions and the settings that control each check.
+- **Changes:** how each finding of their workspaces changed since the previous review that ran the same
+  rule logic. "Could not be assessed this time" is a gap, never a fix.
+- **Recovery readiness:** for workspaces the organization declared critical, the declared recovery
+  objectives, whether a procedure and a restore test are declared, and Git connection. FAR never runs a
+  restore, and the procedure link itself is not shown.
+- **Workspace detail:** right-click a workspace on any page and drill through to see its findings, the
+  items they point at and its evidence.
 - Item inventory, storage choices and observed semantic-model RLS/OLS.
   Optional [role details](far-policy-configuration.md#role-detail-optional) include role names,
   permissions and counts, never filter text or role membership.

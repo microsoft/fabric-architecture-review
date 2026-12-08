@@ -175,6 +175,7 @@ def test_the_documented_defaults():
         "expensive_item_cu_max_ratio": 0.25, "throttled_day_max_ratio": 0.1,
         "refresh_min_events": 5, "refresh_failure_max_ratio": 0.2, "workspace_cu_max_ratio": 0.5,
         "min_capacity_admins": 2, "capacity_concentration_max_ratio": 0.8,
+        "capacity_fit_headroom_ratio": 0.8, "capacity_fit_over_limit_max_ratio": 0.01, "restore_test_max_age_days": 180,
     }
     assert defaults["governance"]["inactive_workspace_days"] == 90
     assert defaults["governance"]["stale_item_days"] == 180

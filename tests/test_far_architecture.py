@@ -83,7 +83,7 @@ def provenance(snapshot):
 
 def test_catalogue_registry_and_runtime_agree():
     catalogue = yaml.safe_load((ROOT / "config" / "review-checklist.yaml").read_text(encoding="utf-8"))
-    assert len(ACTIVE_RULE_IDS) == len(catalogue["rules"]) == 70
+    assert len(ACTIVE_RULE_IDS) == len(catalogue["rules"]) == 75
     assert [row["id"] for row in catalogue["rules"]] == list(RULE_ORDER)
     assert TENANT_RULES <= ACTIVE_RULE_IDS
     assert {"ARCH-016", "GOV-006", "GOV-009", "SEC-007", "SEC-008", "SEC-013"} <= TENANT_RULES
@@ -120,7 +120,7 @@ def test_normalizer_applies_the_rule_kind(rule_id):
 
 def test_rule_ids_are_contiguous_per_dimension_and_ordered_by_kind():
     # Rules added after the first release keep every earlier identifier stable, so they follow the originals.
-    appended = {"SEC-024", "SEC-025", "SEC-026", "SEC-027"}
+    appended = {"ARCH-021", "OPS-011", "OPS-012", "REL-004", "REL-005", "SEC-024", "SEC-025", "SEC-026", "SEC-027"}
     by_prefix = {}
     for rule in RULE_ORDER:
         prefix, number = rule.split("-")
@@ -132,7 +132,10 @@ def test_rule_ids_are_contiguous_per_dimension_and_ordered_by_kind():
     for prefix in by_prefix:
         kinds = [rank[RULE_KINDS[rule]] for rule in RULE_ORDER if rule.startswith(prefix) and rule not in appended]
         assert kinds == sorted(kinds)
-    assert all(rule.startswith("SEC-") and int(rule[4:]) > 23 for rule in appended)
+    for rule in appended:
+        prefix = rule.split("-")[0]
+        originals = [r for r in RULE_ORDER if r.startswith(prefix + "-") and r not in appended]
+        assert RULE_ORDER.index(rule) > RULE_ORDER.index(originals[-1])
 
 
 def test_unknown_rules_cannot_be_overridden():

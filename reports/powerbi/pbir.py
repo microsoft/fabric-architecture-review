@@ -93,6 +93,13 @@ def projection(kind: str, entity: str, prop: str, *, active: bool | None = None,
     return result
 
 
+def _labelled(result: dict, labels: dict[str, str] | None, prop: str) -> dict:
+    """A column heading chosen by the page, for a generic column that holds different facts on different pages."""
+    if labels and prop in labels:
+        result.update(displayName=labels[prop], nativeQueryRef=labels[prop])
+    return result
+
+
 def column(entity: str, prop: str, **kwargs: Any) -> dict:
     return projection("Column", entity, prop, **kwargs)
 
@@ -243,7 +250,7 @@ class Canvas:
                 "border": [{"properties": {"show": lit("false")}}]}}, "InsertVisualButton")
 
     def card(self, key: str, rect: tuple, entity: str, name: str, *, label_size: str = "18D",
-             category_size: str = "9D", light: bool = False) -> dict:
+             category_size: str = "9D", light: bool = False, label: str | None = None) -> dict:
         objects: dict[str, Any] = {"general": [{"properties": {}}], "labels": [{"properties": {
             "fontSize": lit(label_size), "labelDisplayUnits": lit("1D")}}],
             "categoryLabels": [{"properties": {"fontSize": lit(category_size)}}]}
@@ -253,8 +260,12 @@ class Canvas:
             objects["labels"][0]["properties"]["color"] = solid(theme_color(0))
             objects["categoryLabels"][0]["properties"]["color"] = solid(theme_color(0))
             container = {**_bare(), "dropShadow": [{"properties": {"show": lit("false")}}]}
+        value = measure(entity, name)
+        if label:
+            # The page's own wording for a shared measure, for example a count of changes.
+            value["displayName"] = label
         return self._add(key, rect, {"visualType": "card", "query": {"queryState": {"Values": {
-            "projections": [measure(entity, name)]}}}, "objects": objects,
+            "projections": [value]}}}, "objects": objects,
             "visualContainerObjects": container})
 
     def chart(self, key: str, rect: tuple, kind: str, title: str, category: tuple[str, str],
@@ -288,12 +299,13 @@ class Canvas:
                                      "visualContainerObjects": _frame(title, tooltip=True)})
 
     def table(self, key: str, rect: tuple, title: str, entity: str, columns: list[str | tuple[str, str]],
-              *, sort: str | tuple[str, str] | None = None, descending: bool = False) -> dict:
+              *, sort: str | tuple[str, str] | None = None, descending: bool = False,
+              labels: dict[str, str] | None = None) -> dict:
         """Table of columns from `entity`; (entity, column) pairs pull related-table columns."""
         width = rect[2]
         refs = [c if isinstance(c, tuple) else (entity, c) for c in columns]
         query: dict[str, Any] = {"queryState": {"Values": {"projections": [
-            column(e, name, friendly=True) for e, name in refs]}}}
+            _labelled(column(e, name, friendly=True), labels, name) for e, name in refs]}}}
         if sort:
             sort_entity, sort_name = sort if isinstance(sort, tuple) else (entity, sort)
             query["sortDefinition"] = {"sort": [{"field": {"Column": {"Expression": {
@@ -362,9 +374,11 @@ class Canvas:
         return self._add(key, rect, {"visualType": kind, "query": query, "objects": objects,
                                      "visualContainerObjects": _frame(spec["title"], tooltip=True)})
 
-    def detail(self, key: str, rect: tuple, title: str, entity: str, columns: list[str]) -> dict:
+    def detail(self, key: str, rect: tuple, title: str, entity: str, columns: list[str],
+               labels: dict[str, str] | None = None) -> dict:
         """Multi-row card: one block per row of the selected or filtered records."""
-        query = {"queryState": {"Values": {"projections": [column(entity, name, friendly=True) for name in columns]}}}
+        query = {"queryState": {"Values": {"projections": [
+            _labelled(column(entity, name, friendly=True), labels, name) for name in columns]}}}
         objects = {"categoryLabels": [{"properties": {"show": lit("true"), "fontSize": lit("9D")}}],
                    "dataLabels": [{"properties": {"fontSize": lit("10D")}}]}
         return self._add(key, rect, {"visualType": "multiRowCard", "query": query, "objects": objects,
@@ -439,8 +453,9 @@ def build_content_page(
     canvas.home_button(home_page)
     if back_button:
         canvas.back_button()
-    for index, (entity, name) in enumerate(cards):
-        canvas.card(f"card-{index}", (MARGIN + index * CARD_STEP, ROW1_Y, CARD_W, ROW1_H), entity, name)
+    for index, (entity, name, *label) in enumerate(cards):
+        canvas.card(f"card-{index}", (MARGIN + index * CARD_STEP, ROW1_Y, CARD_W, ROW1_H), entity, name,
+                    label=label[0] if label else None)
     if slicer_row == 1:
         canvas.description(description + (" " + notice if notice else ""))
     else:
@@ -494,10 +509,12 @@ def build_content_page(
                 item = canvas.matrix(f"table-{index}", rect, spec["title"], spec["rows"], spec["values"],
                                      spec.get("columns"))
             elif kind == "multiRowCard":
-                item = canvas.detail(f"table-{index}", rect, spec["title"], spec["entity"], spec["columns"])
+                item = canvas.detail(f"table-{index}", rect, spec["title"], spec["entity"], spec["columns"],
+                                     spec.get("labels"))
             else:
                 item = canvas.table(f"table-{index}", rect, spec["title"], spec["entity"], spec["columns"],
-                                    sort=spec.get("sort"), descending=spec.get("descending", False))
+                                    sort=spec.get("sort"), descending=spec.get("descending", False),
+                                    labels=spec.get("labels"))
             if spec.get("where"):
                 # A locked filter on this visual only, for example failures only.
                 item["filterConfig"] = {"filters": [
@@ -530,11 +547,13 @@ def build_home_page(
                     entity, name, label_size="28D", category_size="11D")
     canvas.text("explore", (MARGIN, 462, 600, 32), [_paragraph("Explore the report", fontWeight="bold",
                                                               fontSize="14pt", color=BRAND)])
-    tile_w = (PAGE_W - 2 * MARGIN - 3 * 16) // 4
-    rows = -(-len(navigation) // 4)
+    # Up to twelve pages keep four tiles per row; more pages use five per row so three rows still fit the page.
+    columns = 4 if len(navigation) <= 12 else 5
+    tile_w = (PAGE_W - 2 * MARGIN - (columns - 1) * 16) // columns
+    rows = -(-len(navigation) // columns)
     for index, (page_id, label, blurb, tile_key) in enumerate(navigation):
-        x = MARGIN + (index % 4) * (tile_w + 16)
-        y = HOME_TILE_TOP + (index // 4) * HOME_TILE_ROW
+        x = MARGIN + (index % columns) * (tile_w + 16)
+        y = HOME_TILE_TOP + (index // columns) * HOME_TILE_ROW
         canvas.nav_button(f"nav-{tile_key}", (x, y, tile_w, 56), label, page_id)
         canvas.text(f"blurb-{tile_key}", (x, y + 64, tile_w, 76), [_paragraph(blurb, fontSize="11pt")], card=True)
     canvas.description(overview, (MARGIN, HOME_TILE_TOP + rows * HOME_TILE_ROW + 8, PAGE_W - 2 * MARGIN, 84),

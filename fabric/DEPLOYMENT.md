@@ -34,7 +34,7 @@ after a successful scoped review. No workstation installation is required.
    | --- | --- |
    | `WORKSPACE_ID` | Leave blank to use the notebook's workspace |
    | `GITHUB_REPO_URL` | Repository containing your selected release |
-   | `RELEASE_TAG` | Release tag, such as `v2026.11.2`; leave blank only to use `GITHUB_BRANCH` |
+   | `RELEASE_TAG` | Release tag, such as `v2026.12.0`; leave blank only to use `GITHUB_BRANCH` |
    | Artifact names | Keep defaults for a new installation; retain existing names when upgrading |
    | `DEPLOY_GOLD_REPORT` | `"true"` |
    | `DEPLOY_WORKSPACE_OWNER_REPORT` | `"false"` unless you need restricted owner reporting |
@@ -57,7 +57,7 @@ Open the Variable Libraries in Fabric:
 | --- | --- |
 | `FAR_Environment` | Review identity; optional temporary workspace access and model-role details |
 | `FAR_Connections` | Optional FUAM and FCA workspace/Lakehouse IDs |
-| `FAR_Thresholds` | Production scope, requirements and rule thresholds |
+| `FAR_Thresholds` | Production scope, requirements, rule thresholds, and optional planning and recovery declarations |
 
 Setup preserves your values and adds new settings with their defaults.
 `FAR_CONFIG_PREFIX` changes the library-name prefix. Follow the
@@ -207,6 +207,16 @@ before retrying uncertain deliveries.
 Setup keeps configured Variable Library values. Do not delete Lakehouse tables to
 resolve an upgrade error. Compare only results from the same review version and
 configuration; run a fresh review after upgrading.
+
+### Planning and recovery
+
+After upgrading, `FAR_Thresholds` holds the optional `scope__critical_workspace_ids`,
+`planning__*` and `recovery__*` variables, all empty. Until you set them, the new rules
+are not applicable and earlier results are unchanged. Declare one critical workspace or one
+planned change first, run a scoped review and check **Capacity fit & recovery** and
+**Dependency impact** in the report. The capacity quota check also needs FCA's optional
+**Load Quota** pipeline. See the
+[planning and recovery declarations](../docs/far-policy-configuration.md#5-planning-and-recovery-declarations-thresholds-library).
 
 ### Model security (RLS and OLS)
 

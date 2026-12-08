@@ -13,7 +13,8 @@ from typing import Any
 from uuid import UUID
 
 from analyzers._common import load_rules, make_finding, write_findings
-from analyzers import enrichment_rules, model_security_rules, native_rules
+from analyzers import (capacity_fit_rules, change_impact_rules, enrichment_rules, model_security_rules, native_rules,
+                       recovery_rules)
 from analyzers.far_profile import (
     ACTIVE_RULE_IDS, ENABLED_IS_SECURE, PROFILE_ID, PROFILE_SHA256, RULE_KINDS, RULE_ORDER,
     CAPACITY_RULES, TENANT_RULES, TENANT_SETTING_NAMES, TENANT_SIGNAL_SETTINGS, normalize_findings,
@@ -50,6 +51,7 @@ TITLES = {
     "ARCH-018": "Reports without a semantic model",
     "ARCH-019": "Semantic models no report uses",
     "ARCH-020": "Inventory coverage",
+    "ARCH-021": "Impact of a planned workspace move",
     "GOV-001": "Administrative continuity",
     "GOV-002": "Fabric item creation scoped to security groups",
     "GOV-003": "Workspace has an administrator",
@@ -70,9 +72,13 @@ TITLES = {
     "OPS-008": "Capacity state",
     "OPS-009": "Capacity administrators",
     "OPS-010": "Production in a deployment pipeline",
+    "OPS-011": "Capacity SKU fit for the observed load",
+    "OPS-012": "Planned capacity SKU change",
     "REL-001": "Production capacity concentration",
     "REL-002": "Pipeline failure paths",
     "REL-003": "Production depending on non-production",
+    "REL-004": "Critical workspace recovery declared and tested",
+    "REL-005": "Critical workspace recovery dependencies",
     "SEC-001": "Direct principals within declared boundary",
     "SEC-002": "Direct workspace roles within declared roles",
     "SEC-003": "Publish to web disabled or scoped",
@@ -339,6 +345,8 @@ _WORKSPACE_SIGNALS = {
     "SEC-026": model_security_rules.posture,
     "REL-002": lambda ws, effective, ctx: native_rules.pipeline_failure_paths(ws, ctx),
     "SEC-019": lambda ws, effective, ctx: enrichment_rules.org_wide_links(ws, ctx),
+    "ARCH-021": change_impact_rules.proposed_move, "OPS-011": capacity_fit_rules.capacity_fit,
+    "OPS-012": capacity_fit_rules.proposed_sku, "REL-005": recovery_rules.dependencies,
 }
 
 
@@ -362,6 +370,8 @@ def _assess(rule_id: str, ws: dict[str, Any], effective: dict[str, Any],
         return native_rules.orphaned_state(ws)
     if rule_id == "SEC-006":
         return enrichment_rules.published_to_web(ws, ctx)
+    if rule_id == "REL-004":
+        return recovery_rules.readiness(ws, effective, ctx)
     if rule_id in _WORKSPACE_SIGNALS:
         return _WORKSPACE_SIGNALS[rule_id](ws, effective, ctx)
     kind = RULE_KINDS[rule_id]
@@ -556,11 +566,16 @@ def _recommendation(status: str, tenant_rule: bool, evidence: dict[str, Any]) ->
             return "Move the production workspace to a capacity that hosts production workloads only."
         if kind == "declared_region_boundary":
             return "Move the workspace to a capacity in an approved region, or correct the declared regions."
+        if kind == "declared_recovery_readiness":
+            return ("Declare the missing recovery objectives or procedure in the recovery variables, or run a restore "
+                    "test and record its date in recovery__last_restore_test_dates.")
         if tenant_rule:
             return ("Enable the setting in the Fabric admin portal." if "protective" in str(evidence.get("reason"))
                     else "Restrict the setting to security groups or disable it in the Fabric admin portal.")
         return "Align the workspace with its intended design, or correct the declared requirement if it is wrong."
     if status in {"unknown", "missing_evidence"}:
+        if reason == "restore_test_date_in_future":
+            return "Correct the date in recovery__last_restore_test_dates, then rerun the review."
         if kind == "declaration_coverage":
             return ("Correct the model IDs in policy__rls_required_model_ids and policy__ols_required_model_ids, "
                     "or review the workspaces that hold them, then rerun the review.")

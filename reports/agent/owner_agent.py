@@ -76,6 +76,12 @@ Role detail is optional. When the organization turned it on, a row of owner_deta
 one role of one of your models: its permission, how many tables carry a row filter, how many tables and columns it hides,
 and whether the filter is dynamic (reads the signed-in user's identity), static, constant (restricts nothing) or absent.
 Without such rows say role detail is not collected; never say a model has no roles. Do not guess table or column names.
+A row of owner_details whose detail starts with "Change since the previous review" says how one finding changed against
+the previous review with the same rule logic (signal_codes holds the change: new_issue, resolved, still_open,
+no_longer_assessed, status_changed, new_subject or no_longer_reviewed). no_longer_assessed is a gap, never a fix.
+A row whose detail starts with "Recovery readiness:" covers a workspace the organization declared critical: its declared
+recovery time and point objectives, whether a procedure and a restore test are declared, and signal_codes holds the REL-004
+result. FAR never runs a restore, so a declared test is the organization's statement, not a verification.
 Use latest PER WORKSPACE reviews with profile {PROFILE_ID} and hash {PROFILE_SHA256}.
 Never mix profile/configuration versions in historical comparisons.
 No global score exists for this partial owner projection. Zero failures is not pass;

@@ -66,14 +66,14 @@ def declared_environment(ctx: Context, workspace: dict[str, Any]) -> str:
     return resolve_rule(ctx.configuration, "GOV-001", workspace)["environment"]
 
 
-def optional_facts(ctx: Context, family: str) -> tuple[dict[str, Any] | None, str | None]:
-    """A FUAM fact family a native rule may use to sharpen its result: (entry, None) or (None, reason).
+def optional_facts(ctx: Context, family: str, source: str = "fuam") -> tuple[dict[str, Any] | None, str | None]:
+    """A FUAM or FCA fact family a rule may use to sharpen its result: (entry, None) or (None, reason).
 
-    The rule never depends on it. When FUAM is off, stale or unreadable the rule keeps its native result
+    The rule never depends on it. When the module is off, stale or unreadable the rule keeps its native result
     and records the reason, so a gap is never read as an answer.
     """
     sources = (ctx.configuration.get("sources") or {}) if isinstance(ctx.configuration, dict) else {}
-    if not (sources.get("fuam") or {}).get("enabled"):
+    if not (sources.get(source) or {}).get("enabled"):
         return None, "source_not_enabled"
     entry = ((ctx.enrichment or {}).get("rule_facts") or {}).get(family)
     if entry is None:

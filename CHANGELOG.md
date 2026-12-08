@@ -4,6 +4,71 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026.12.0
+
+### Change impact
+
+- The **Changes** report page compares every finding with the latest review captured before it that ran
+  the same rule logic and reviewed the same workspaces, so a full review is never compared with a targeted one:
+  new, resolved, still open, no longer assessable, changed or no longer reviewed. A change of declarations between
+  the two reviews is flagged.
+- The **Dependency impact** page lists the semantic models and dataflows that read from another
+  workspace in the review, with the environment and criticality of both sides and whether the link
+  crosses a capacity or region. The estate ontology adds a `WorkspaceDependency` entity linked to the
+  workspace it reads from.
+- **ARCH-021** reports what a move declared in `planning__proposed_workspace_moves` would change:
+  the proposed capacity's state and type, production beside non-production, a region change or a
+  region outside `policy__allowed_regions`, new cross-region dependencies, the items that read from
+  the workspace and the share of production on the proposed capacity.
+
+### Capacity fit
+
+- **OPS-011** suggests an F SKU to load-test, per capacity, from three aggregates of FUAM's capacity
+  time points: the share above the SKU limit, the share above `operations__capacity_fit_headroom_ratio`
+  and the 95th-percentile load as a share of the SKU. It never suggests a SKU below
+  `planning__minimum_capacity_skus`, and checks a larger candidate against FCA's regional capacity quota.
+- **OPS-012** judges a SKU declared in `planning__proposed_capacity_skus`: eligible for a load test,
+  conflicts or insufficient evidence.
+- No compute value, price or cost is read or stored. FAR reads FCA's `quota_fabric` table only when a
+  capacity is mapped to its Azure resource; it needs FCA's optional Load Quota pipeline.
+
+### Recovery readiness
+
+- Declare critical workspaces in `scope__critical_workspace_ids`. **REL-004** (control) checks their
+  declared recovery time and recovery point objectives, recovery procedure and a restore test no older
+  than `operations__restore_test_max_age_days`. **REL-005** points at what would slow a recovery: no Git
+  connection, a capacity that is not active or hosts other critical workspaces, and upstream workspaces
+  that are not declared critical or run in another region.
+- The **Capacity fit & recovery** page lists every critical workspace, including one outside the review.
+
+### Workspace owner report
+
+- A new **Fix first** page lists failed controls by severity with the number of affected items, and the
+  signals marked for review. Findings also show how many items each one points at.
+- New **Changes** and **Recovery readiness** pages show, for the owner's own workspaces only, how each
+  finding changed since the previous review and the recovery readiness of critical workspaces.
+- Right-click a workspace on any page and drill through to **Workspace detail**: its findings, the items
+  they point at and its evidence.
+- **Overview** and **Evidence coverage** are simpler, with fewer charts that repeat the same count.
+- The owner model is unchanged: the new rows reuse the existing details table under the same row-level
+  security, so existing owner models upgrade in place as before.
+
+### Compatibility
+
+- The new rules are not applicable until you declare something, or, for OPS-011, connect FUAM. The 70
+  earlier rules, the score and assessment coverage are unchanged for an existing configuration.
+- The rule logic version changes, so the first review after upgrading starts a new history on
+  **Trends** and **Changes**.
+- The owner model contract is unchanged; owners see the new findings for their workspaces.
+
+### Upgrade
+
+Pause schedules and finish active runs. Rerun setup with `RELEASE_TAG="v2026.12.0"`; it adds the new
+variables to `FAR_Thresholds` with empty or default values and keeps every value you set. Run a scoped
+review, then republish central chat with **05**. To use the ontology's dependency entity, open the
+ontology and select **Manage graph > Materialize**. See the
+[planning and recovery declarations](docs/far-policy-configuration.md#5-planning-and-recovery-declarations-thresholds-library).
+
 ## 2026.11.2
 
 ### Fix

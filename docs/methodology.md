@@ -11,7 +11,8 @@
 3. Read `unknown` and `missing_evidence` results next. They are not passes: a
    requirement was not declared, or collection was incomplete.
 4. Use **signals** to decide where to look. They never lower the score.
-5. Agree changes, rerun the same scope and compare runs within the same rule logic version.
+5. Agree changes, rerun the same scope and open **Changes** to see what was resolved. Compare runs
+   only within the same rule logic version.
 
 ## Phases
 
@@ -19,9 +20,9 @@
 | --- | --- |
 | Configure | Setup creates the configuration; you declare workspace requirements and thresholds. The effective configuration is frozen for each run. |
 | Collect | Architectural metadata is collected from the Fabric and Power BI APIs for the workspaces in scope. When FUAM or FCA are connected, their Lakehouse context is added with source and freshness. |
-| Analyze | Each of the 70 [rules](checklist-reference.md) is evaluated: workspace rules per workspace, tenant-wide rules once per review. |
+| Analyze | Each of the 75 [rules](checklist-reference.md) is evaluated: workspace rules per workspace, capacity rules per capacity, tenant-wide rules once per review. |
 | Report | A Markdown report is rendered. |
-| Gold | Curated tables feed the Power BI report, the Data Agent, the optional ontology and the optional workspace-owner report. |
+| Gold | Curated tables feed the Power BI report, the Data Agent, the optional ontology and the optional workspace-owner report. Each finding is compared with the previous review that ran the same rule logic on the same workspaces. |
 
 ## Scoring
 
@@ -40,6 +41,8 @@ one frozen configuration. Reports show history per profile and never blend versi
 - Workspace policy takes precedence over inheritable capacity policy, named profiles
   and global thresholds. See [policy configuration](far-policy-configuration.md).
 - A control that needs a declaration reports `unknown` until you declare it.
+- Planning and recovery rules (ARCH-021, OPS-012, REL-004, REL-005) are `not_applicable` to every
+  workspace and capacity you do not name, so they change nothing until you declare something.
 
 ## Data safety
 

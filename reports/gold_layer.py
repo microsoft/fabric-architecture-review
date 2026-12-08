@@ -9,6 +9,7 @@ import os
 from collections import Counter
 from pathlib import Path
 from typing import Any
+from analyzers.change_impact_rules import lineage, normalize_region
 from analyzers.far_profile import PROFILE_SHA256, JUDGED_SETTING_NAMES
 from analyzers.model_security_rules import (KINDS as SECURITY_KINDS, model_roles, model_state, requirement_outcome,
                                             required_models)
@@ -20,6 +21,7 @@ from collectors.workspace_evidence import merge_workspace_evidence, workspace_it
 from collectors.workspace_scope import filter_review_payload
 from reports.architecture_contract import PROFILE_ID, architectural_findings, assessment
 from reports.powerbi.schema import GOLD_TABLES_BY_NAME, ONTOLOGY_KEYS, SEVERITY_RANK, coerce_value, ontology_key
+from reports.review_changes import changes as finding_changes
 from reports.rule_guidance import catalog, collection_guidance, explain
 from reports.version import build_release_record
 from orchestration.review_config import read_snapshot
@@ -88,6 +90,7 @@ ITEM_EVIDENCE = {
     "models_missing_ols_ids": "Required to enforce object-level security, and none is configured",
     "models_without_security_ids": "Defines neither row-level nor object-level security",
     "unverified_model_ids": "Its row-level and object-level security could not be inspected",
+    "downstream_item_ids": "Reads from the workspace you plan to move",
 }
 # Rules whose violations are a list of {item_id, ...} rather than a list of IDs.
 VIOLATION_ITEMS = {"ARCH-004": "Passes a parameter its notebook does not declare",
@@ -173,10 +176,90 @@ def _emit_tenant_settings(emit, findings: list[dict], tenant: dict, far: dict, o
              history_source="fuam" if rule and name in history else "none")
 
 
+def _codes(evidence: dict) -> str:
+    return ", ".join(evidence.get("signal_codes") or [])
+
+
+def _emit_planning(emit, findings: list[dict], raw: Path, frozen: dict | None, workspaces: list[dict],
+                   item_index: dict[str, tuple[str, str, str, str]], capacities: list[dict],
+                   cap_names: dict[str, str]) -> None:
+    """Dependency impact, capacity fit and recovery readiness, from the findings and the frozen declarations."""
+    def declared(workspace_id: str, capacity_id: str = "") -> dict:
+        if frozen is None:
+            return {"environment": "unknown", "declared": {"critical": False}}
+        return resolve_rule(frozen, "REL-005", {"id": workspace_id, "capacityId": capacity_id})
+
+    names = {str(w.get("id") or "").lower(): w.get("name") or w.get("displayName") for w in workspaces}
+    hosting = {str(w.get("id") or "").lower(): str(w.get("capacityId") or "").lower() for w in workspaces}
+    regions = {str(c.get("id") or c.get("capacityId") or "").lower(): c.get("region") for c in capacities}
+    for edge in lineage(filter_review_payload(_load(raw, "scanner.json"), raw)) or []:
+        up, down = edge["upstream_workspace_id"], edge["downstream_workspace_id"]
+        up_capacity, down_capacity = hosting.get(up, ""), hosting.get(down, "")
+        up_declared, down_declared = declared(up, up_capacity), declared(down, down_capacity)
+        up_region, down_region = regions.get(up_capacity), regions.get(down_capacity)
+        item = item_index.get(edge["downstream_item_id"])
+        emit("gold_dependency_impact", upstream_workspace_id=up, upstream_workspace_name=names.get(up),
+             upstream_environment=up_declared["environment"], upstream_critical=up_declared["declared"]["critical"],
+             upstream_capacity_id=up_capacity or None, upstream_in_review=up in names,
+             downstream_workspace_id=down, downstream_workspace_name=names.get(down),
+             downstream_environment=down_declared["environment"],
+             downstream_critical=down_declared["declared"]["critical"], downstream_capacity_id=down_capacity or None,
+             downstream_item_id=edge["downstream_item_id"], downstream_item_name=item[2] if item else None,
+             downstream_item_type=item[3] if item else edge["downstream_item_kind"],
+             crosses_capacity=bool(up_capacity and down_capacity and up_capacity != down_capacity),
+             crosses_region=(normalize_region(up_region) != normalize_region(down_region))
+             if up_region and down_region else None)
+    by_rule: dict[str, dict[str, dict]] = {}
+    for finding in findings:
+        evidence = finding["evidence"]
+        key = evidence.get("capacity_id") if evidence.get("scope") == "capacity" else evidence.get("workspace_id")
+        if finding["rule_id"] in {"OPS-011", "OPS-012", "REL-004", "REL-005"} and key:
+            by_rule.setdefault(finding["rule_id"], {})[str(key).lower()] = finding
+    for capacity in capacities:
+        cid = str(capacity.get("id") or capacity.get("capacityId") or "").lower()
+        fit, proposal = by_rule.get("OPS-011", {}).get(cid), by_rule.get("OPS-012", {}).get(cid)
+        if fit is None and proposal is None:
+            continue
+        fit_evidence, proposal_evidence = (fit or {}).get("evidence") or {}, (proposal or {}).get("evidence") or {}
+        quota = proposal_evidence if "quota_checked" in proposal_evidence else fit_evidence
+        emit("gold_capacity_fit", capacity_id=cid, capacity_name=cap_names.get(cid), sku=capacity.get("sku"),
+             region=capacity.get("region"),
+             minimum_sku=fit_evidence.get("minimum_sku") or proposal_evidence.get("minimum_sku"),
+             fit_status=(fit or {}).get("status"), fit=fit_evidence.get("fit"), candidate_sku=fit_evidence.get("candidate_sku"),
+             p95_load_ratio=fit_evidence.get("p95_load_ratio"), over_limit_ratio=fit_evidence.get("over_limit_ratio"),
+             observed_days=fit_evidence.get("observed_days"), proposed_sku=proposal_evidence.get("proposed_sku"),
+             proposal_status=(proposal or {}).get("status"), proposal_verdict=proposal_evidence.get("verdict"),
+             proposal_codes=", ".join([*(proposal_evidence.get("signal_codes") or []),
+                                       *(proposal_evidence.get("evidence_gaps") or [])]),
+             quota_checked=quota.get("quota_checked"), quota_sufficient=quota.get("quota_sufficient"),
+             quota_remaining_units=quota.get("quota_remaining_units"),
+             review_suggested="Yes" if fit_evidence.get("review_recommended") or proposal_evidence.get("review_recommended")
+             else "No")
+    for entry in (frozen or {}).get("profiles", {}).get("workspaces", []):
+        if entry.get("critical") is not True:
+            continue
+        wid = entry["id"].lower()
+        cid = hosting.get(wid, "")
+        state, dependency = by_rule.get("REL-004", {}).get(wid), by_rule.get("REL-005", {}).get(wid)
+        readiness, signal = (state or {}).get("evidence") or {}, (dependency or {}).get("evidence") or {}
+        recovery = entry.get("recovery") or {}
+        emit("gold_recovery_readiness", workspace_id=wid, workspace_name=names.get(wid), capacity_id=cid or None,
+             capacity_name=cap_names.get(cid), environment=declared(wid, cid)["environment"], in_review=wid in names,
+             readiness_status=(state or {}).get("status") or "not_in_review", missing_declarations=_codes(readiness),
+             rto_hours=recovery.get("rto_hours"), rpo_hours=recovery.get("rpo_hours"),
+             procedure_url=recovery.get("procedure_url"), restore_tested_on=recovery.get("restore_tested_on"),
+             restore_test_age_days=readiness.get("restore_test_age_days"), git_connected=signal.get("git_connected"),
+             upstream_workspace_count=signal.get("upstream_workspace_count"),
+             upstream_without_declared_recovery=signal.get("upstream_without_declared_recovery"),
+             upstream_in_other_region=signal.get("upstream_in_other_region"), dependency_codes=_codes(signal),
+             review_suggested="Yes" if (state or {}).get("status") == "fail" or signal.get("review_recommended") else "No")
+
+
 def build_gold(findings: list[dict], raw_dir: str | Path, *, run_id: str,
                run_timestamp: str, client_name: str = "", engagement_name: str = "",
                reviewer_name: str = "", deployed_version: str | None = None,
-               repo_url: str = "", branch: str = "main", check_remote: bool = True) -> dict[str, list[dict]]:
+               repo_url: str = "", branch: str = "main", check_remote: bool = True,
+               previous_findings: list[dict] | None = None) -> dict[str, list[dict]]:
     raw = Path(raw_dir)
     findings = architectural_findings(filter_review_payload({"findings": findings}, raw)["findings"])
     manifest = _load(raw, "run_manifest.json") or _load(raw.parent, "run_manifest.json")
@@ -424,6 +507,9 @@ def build_gold(findings: list[dict], raw_dir: str | Path, *, run_id: str,
     far = _load(raw, "far_evidence.json")
     if findings:
         _emit_tenant_settings(emit, findings, _load(raw, "tenant_settings.json"), far, run_timestamp)
+        for row in finding_changes(findings, previous_findings or [], configuration_hash):
+            emit("gold_finding_changes", **row)
+        _emit_planning(emit, findings, raw, frozen, workspaces, item_index, capacities, cap_names)
     for row in far.get("coverage") or []:
         family = row.get("family") or row.get("table") or row.get("source") or ""
         if family not in {

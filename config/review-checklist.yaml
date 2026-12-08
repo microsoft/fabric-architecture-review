@@ -3,9 +3,9 @@
 
 # Fabric Architecture Review - architecture review rule catalogue.
 #
-# 70 rules in five dimensions. IDs are contiguous within a dimension. The original rules are ordered
-# controls first, then signals, then coverage; rules added later (SEC-024 to SEC-027) keep every earlier
-# identifier stable and follow the original rules.
+# 75 rules in five dimensions. IDs are contiguous within a dimension. The original rules are ordered
+# controls first, then signals, then coverage; rules added later (ARCH-021, OPS-011, OPS-012, REL-004,
+# REL-005 and SEC-024 to SEC-027) keep every earlier identifier stable and follow the original rules.
 #
 # Rule kinds
 #   control   Can pass or fail and is part of the architecture score.
@@ -14,13 +14,20 @@
 #
 # Scope
 #   Workspace rules produce one finding per workspace in the review scope.
-#   Capacity rules (OPS-004, OPS-008, OPS-009) produce one finding per capacity; every workspace on it points to it.
+#   Capacity rules (OPS-004, OPS-008, OPS-009, OPS-011, OPS-012) produce one finding per capacity; every workspace
+#   on it points to it.
 #   Tenant rules (marked "tenant-wide") produce one finding per review.
 #
 # Rules that need FUAM or FCA
-#   GOV-006 to GOV-009, OPS-002 to OPS-005, OPS-007, SEC-006 and SEC-019 read FUAM (GOV-009: FCA) data. They run
-#   only when that module is connected and its data is fresh; otherwise they are not
-#   applicable or report missing evidence. The rest of the catalogue never depends on them.
+#   GOV-006 to GOV-009, OPS-002 to OPS-005, OPS-007, OPS-011, SEC-006 and SEC-019 read FUAM (GOV-009: FCA) data.
+#   They run only when that module is connected and its data is fresh; otherwise they are not
+#   applicable or report missing evidence. OPS-011 and OPS-012 also use FCA's regional capacity quota when it
+#   is connected. The rest of the catalogue never depends on them.
+#
+# Planning and recovery rules
+#   ARCH-021, OPS-012, REL-004 and REL-005 judge only what you declare in the planning and recovery
+#   variables and scope.critical_workspace_ids (see config/policy.yaml). Every other workspace or capacity is
+#   not applicable to them, so they change nothing until you declare something.
 #
 # How a control becomes assessable
 #   Controls marked "declared" are evaluated only for workspaces whose requirement
@@ -261,6 +268,19 @@ rules:
       Results for the workspace are only as complete as this inventory.
     microsoft_learn_url: https://learn.microsoft.com/rest/api/power-bi/admin/workspace-info-post-workspace-info
 
+  - id: ARCH-021
+    enabled: true
+    kind: signal
+    dimension: architecture
+    severity: info
+    description: >
+      What moving a workspace to the capacity you declare in planning.proposed_workspace_moves would change:
+      the proposed capacity's state and type, production and non-production sharing one capacity, a region
+      change or a region outside allowed_regions, dependencies that would cross regions, the semantic models
+      and dataflows in other workspaces that read from it, and the share of production on the proposed capacity.
+      Not applicable to a workspace with no planned move. A planning aid from metadata, not a migration test.
+    microsoft_learn_url: https://learn.microsoft.com/fabric/admin/capacity-settings
+
 
   # ==================== GOVERNANCE ====================
   - id: GOV-001
@@ -485,6 +505,33 @@ rules:
       other automation is not seen.
     microsoft_learn_url: https://learn.microsoft.com/fabric/cicd/deployment-pipelines/intro-to-deployment-pipelines
 
+  - id: OPS-011
+    enabled: true
+    kind: signal
+    dimension: operations
+    severity: info
+    description: >
+      One finding per capacity on an F SKU. From FUAM's capacity time points over window_days: the share above
+      the SKU limit, the share above capacity_fit_headroom_ratio and the 95th-percentile load as a share of the
+      SKU. Suggests a larger SKU to load-test when more than capacity_fit_over_limit_max_ratio of the time points
+      were above the limit, or a smaller one when none was and the load fits a smaller SKU's headroom, never
+      below planning.minimum_capacity_skus. With FCA and the capacity mapped to its Azure resource, a larger
+      candidate is checked against the regional capacity quota. Needs at least seven days of time points. A
+      candidate, not a sizing decision: no price or cost is read.
+    microsoft_learn_url: https://learn.microsoft.com/fabric/enterprise/plan-capacity
+
+  - id: OPS-012
+    enabled: true
+    kind: signal
+    dimension: operations
+    severity: info
+    description: >
+      One finding per capacity with a SKU declared in planning.proposed_capacity_skus: whether it is below the
+      declared minimum, whether a smaller SKU would hold the load FUAM observed within the headroom, and whether a
+      larger SKU fits the regional capacity quota FCA recorded. The result is eligible for a load test, conflicts,
+      or insufficient evidence. Not applicable to a capacity with no planned SKU.
+    microsoft_learn_url: https://learn.microsoft.com/fabric/enterprise/optimize-capacity
+
 
   # ==================== RELIABILITY ====================
   - id: REL-001
@@ -498,7 +545,7 @@ rules:
       share one capacity: that capacity is one failure, pause and throttling domain, and Fabric does not move a
       workload to another capacity by itself. A second capacity that is paused or nearly empty does not help. Needs the production workspaces declared; only workspaces
       in the review scope are seen. Disaster-recovery settings, replication and recovery objectives are not
-      exposed by any API and are not checked.
+      exposed by any API; REL-004 and REL-005 check what you declare for critical workspaces.
     microsoft_learn_url: https://learn.microsoft.com/azure/reliability/reliability-fabric
 
   - id: REL-002
@@ -522,6 +569,30 @@ rules:
       non-production, so production stops or changes when a test workspace does. Upstream workspaces that are
       not declared are counted but not judged. Read from the administrator scan.
     microsoft_learn_url: https://learn.microsoft.com/fabric/cicd/best-practices-cicd
+
+  - id: REL-004
+    enabled: true
+    kind: control
+    dimension: reliability
+    severity: high
+    description: >
+      Each workspace in scope.critical_workspace_ids has a declared recovery time objective, recovery point
+      objective and recovery procedure, and a restore test no older than restore_test_max_age_days. Fails when
+      any is missing or the test is outdated. Not applicable to a workspace that is not declared critical. Checks
+      what you declare, not a test the review runs: a pass does not prove the objectives can be met.
+    microsoft_learn_url: https://learn.microsoft.com/azure/reliability/reliability-fabric
+
+  - id: REL-005
+    enabled: true
+    kind: signal
+    dimension: reliability
+    severity: info
+    description: >
+      What would slow the recovery of a workspace declared critical: no Git connection, a capacity that is not
+      active or hosts other critical workspaces, and upstream semantic models or dataflows in workspaces that are
+      not declared critical or run in another region. Not applicable to a workspace that is not declared critical.
+      Data replication, backups and copies outside Fabric are not seen.
+    microsoft_learn_url: https://learn.microsoft.com/fabric/security/experience-specific-guidance
 
 
   # ==================== SECURITY ====================

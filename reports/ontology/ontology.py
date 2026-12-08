@@ -131,6 +131,11 @@ ENTITIES = [
             "A principal observed as a workspace administrator. Never an access entitlement."),
     _entity("OwnerAssignment", "gold_owner_edges", "assignment_key", "owner_id", "owner_name",
             "One principal administering one workspace.", [("WorkspaceId", "workspace_id")]),
+    _entity("WorkspaceDependency", "gold_dependency_impact", "dependency_key", "downstream_item_id", "downstream_item_name",
+            "A semantic model or dataflow that reads from another workspace: what changes or stops when that workspace does.",
+            [("UpstreamWorkspaceId", "upstream_workspace_id"), ("DownstreamWorkspaceId", "downstream_workspace_id"),
+             ("ItemType", "downstream_item_type"), ("CrossesCapacity", "crosses_capacity"),
+             ("CrossesRegion", "crosses_region")]),
     # The static rule catalogue: definitions only, never a decision about a workspace.
     _entity("Rule", "gold_rules", "rule_key", "rule_id", "title",
             "An architecture rule: what it checks and its kind. Never a result.",
@@ -149,6 +154,8 @@ RELATIONSHIPS = [
                  "The semantic model a report reads from."),
     Relationship("AssignmentOfOwner", "OwnerAssignment", "Owner", "owner_key", "owner_key",
                  "The principal in an administrator assignment."),
+    Relationship("DependencyOnWorkspace", "WorkspaceDependency", "Workspace", "upstream_workspace_key", "workspace_key",
+                 "The workspace the dependent item reads from; DownstreamWorkspaceId holds the workspace of the item."),
 ]
 
 

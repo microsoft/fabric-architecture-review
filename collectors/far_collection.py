@@ -23,9 +23,10 @@ from orchestration.rule_policy import evidence_demanded, resolve_rule
 DEMAND = {
     "tenant_settings": {"GOV-002", "GOV-010", "SEC-003", "SEC-004", "SEC-005", "SEC-007", "SEC-008", "SEC-013",
                          "SEC-014", "SEC-015", "SEC-016", "SEC-023"},
-    "git_integration": {"OPS-001"},
+    "git_integration": {"OPS-001", "REL-005"},
     # ARCH-020 keeps the hosting and storage inventory behind the report pages in every review.
-    "capacity_metrics": {"ARCH-002", "ARCH-007", "ARCH-016", "ARCH-020", "OPS-006", "OPS-008", "OPS-009", "REL-001"},
+    "capacity_metrics": {"ARCH-002", "ARCH-007", "ARCH-016", "ARCH-020", "ARCH-021", "OPS-006", "OPS-008", "OPS-009",
+                         "OPS-011", "OPS-012", "REL-001", "REL-005"},
     "semantic_models": {"ARCH-003", "ARCH-020", "SEC-024", "SEC-025", "SEC-026"},
     "semantic_model_definitions": {"ARCH-003", "ARCH-020", "SEC-024", "SEC-025", "SEC-026"},
     "pipelines_notebooks": {"ARCH-004", "ARCH-005", "ARCH-010", "ARCH-011", "ARCH-012", "ARCH-013", "REL-002", "SEC-011"},

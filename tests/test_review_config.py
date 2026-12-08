@@ -187,7 +187,7 @@ def test_library_definition_matches_fabric_definition_contract(config):
     assert next(item for item in variables if item["name"] == "architecture__monolith_max_items") == {
         "name": "architecture__monolith_max_items", "type": "Integer", "value": 50,
     }
-    assert len(variables) == 24 == sum(len(group) for group in config["thresholds"].values())
+    assert len(variables) == 27 == sum(len(group) for group in config["thresholds"].values())
     assert next(item for item in variables if item["name"] == "operations__window_days")["type"] == "Integer"
     assert next(item for item in variables if item["name"] == "architecture__description_coverage_min_ratio") == {
         "name": "architecture__description_coverage_min_ratio", "type": "Number", "value": 0.5,

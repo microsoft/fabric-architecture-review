@@ -77,3 +77,35 @@ def test_conflicting_duplicate_item_and_workspace_ids_fail_closed():
     source["gold_workspaces"].append({**source["gold_workspaces"][0], "workspace_name": "Conflict"})
     with pytest.raises(ValueError, match="identity"):
         build_owner_gold(source)
+
+
+def test_owner_projection_adds_changes_and_recovery_for_the_owners_workspaces_only():
+    source = owner_input()
+    other = "99999999-9999-4999-8999-999999999999"
+    change = {**META, "workspace_id": WID, "rule_id": "ARCH-001", "title": "Declared architecture control",
+              "previous_status": "pass", "current_status": "fail", "change": "new_issue",
+              "previous_run_timestamp": "2026-08-01T00:00:00Z", "configuration_changed": True}
+    source["gold_finding_changes"] = [change, {**change, "change": "unchanged", "rule_id": "ARCH-002"},
+                                      {**change, "workspace_id": other}, {**change, "workspace_id": None}]
+    recovery = {**META, "workspace_id": WID, "in_review": True, "readiness_status": "fail", "rto_hours": 4.0,
+                "rpo_hours": None, "procedure_url": "https://internal.example/runbook",
+                "restore_tested_on": "2026-01-01", "restore_test_age_days": 243, "git_connected": False,
+                "missing_declarations": "rpo_hours"}
+    source["gold_recovery_readiness"] = [recovery, {**recovery, "workspace_id": other}]
+    source["gold_finding_items"] = [{**META, "workspace_id": WID, "rule_id": "ARCH-001", "item_id": MID,
+                                     "item_name": "Model", "item_type": "SemanticModel", "reason": "Why"}] * 2
+    result = build_owner_gold(source)
+    rows = {d["detail_type"]: d for d in result["owner_details"] if d["detail_type"] in {"finding_change", "recovery_readiness"}}
+    assert [d["detail_type"] for d in result["owner_details"]].count("finding_change") == 1
+    assert (rows["finding_change"]["workspace_id"], rows["finding_change"]["signal_codes"]) == (WID, "new_issue")
+    assert rows["finding_change"]["detail"] == ("Change since the previous review of 2026-08-01: new issue; was pass, "
+                                                "now fail; the review configuration changed")
+    assert (rows["recovery_readiness"]["item_name"], rows["recovery_readiness"]["signal_codes"]) == ("Architecture", "fail")
+    assert rows["recovery_readiness"]["detail"] == (
+        "Recovery readiness: RTO 4 h; RPO not declared; procedure declared; restore last tested 2026-01-01 "
+        "(243 days ago); Git not connected; missing: rpo_hours")
+    assert "internal.example" not in json.dumps(result)
+    # Review rows never count as technical evidence of the workspace.
+    review = result["owner_reviews"][0]
+    assert review["owner_detail_count"] == len(result["owner_details"]) - 2
+    assert result["owner_findings"][0]["affected_count"] == 1

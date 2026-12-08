@@ -3,8 +3,9 @@
 # Fabric Architecture Review in Microsoft Fabric
 
 Review workspace boundaries, hosting, storage, static dependencies, promotion,
-access design and evidence coverage. Results are available in a Power BI report,
-a Data Agent and an optional estate ontology.
+access design, evidence coverage, capacity SKU fit and the recovery of critical
+workspaces. Results are available in a Power BI report, a Data Agent and an
+optional estate ontology.
 
 ## Get started
 

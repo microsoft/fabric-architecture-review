@@ -18,6 +18,8 @@
 #   are separated by commas, semicolons or new lines only.
 #   Workspace, capacity, principal and admin identifiers are GUIDs (object IDs). Leave a
 #   value empty to declare nothing. Do not add or remove keys: they are fixed.
+#   The planning and recovery variables hold "<guid>=<value>" pairs, one per workspace or
+#   capacity, separated like a list. A value never contains a space, comma or semicolon.
 #
 # Examples for a list of two workspaces:
 #     "11111111-1111-1111-1111-111111111111, 22222222-2222-2222-2222-222222222222"
@@ -37,6 +39,9 @@ scope:
   # "<capacity-guid>=<azure-resource-id>" pair per capacity.
   # Example: "33333333-3333-3333-3333-333333333333=/subscriptions/44444444-4444-4444-4444-444444444444/resourceGroups/rg-fabric/providers/Microsoft.Fabric/capacities/prodcap"
   capacity_arm_resource_ids: ""
+  # Workspaces you declare as critical: their recovery is checked by REL-004 and REL-005.
+  # A critical workspace can be production or not; the two declarations are independent.
+  critical_workspace_ids: ""
 
 policy:
   # ARCH-001. Item types a workspace may hold. Example: "Lakehouse, Notebook, DataPipeline"
@@ -75,3 +80,29 @@ policy:
   # Rules to switch off for every workspace and for the tenant-wide rules, with no
   # exceptions. Example: "SEC-005, GOV-004"
   disabled_rules: ""
+
+planning:
+  # ARCH-021. Workspaces you plan to move, each with the capacity it would move to.
+  # Example: "11111111-1111-1111-1111-111111111111=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+  proposed_workspace_moves: ""
+  # OPS-012. Capacities you plan to resize, each with the F SKU it would get.
+  # Example: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa=F32"
+  proposed_capacity_skus: ""
+  # OPS-011 and OPS-012. The smallest F SKU a capacity may use, for example because free
+  # viewers or a feature you rely on need it. No candidate SKU is ever below it.
+  # Example: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa=F64"
+  minimum_capacity_skus: ""
+
+recovery:
+  # REL-004. Recovery time objective of a critical workspace, in hours.
+  # Example: "11111111-1111-1111-1111-111111111111=4"
+  recovery_time_objective_hours: ""
+  # REL-004. Recovery point objective (how much data may be lost) of a critical workspace, in hours.
+  # Example: "11111111-1111-1111-1111-111111111111=24"
+  recovery_point_objective_hours: ""
+  # REL-004. Link to the recovery procedure of a critical workspace (https).
+  # Example: "11111111-1111-1111-1111-111111111111=https://contoso.sharepoint.com/sites/data/recovery"
+  procedure_urls: ""
+  # REL-004. Date of the last successful restore test of a critical workspace (YYYY-MM-DD).
+  # Example: "11111111-1111-1111-1111-111111111111=2026-10-01"
+  last_restore_test_dates: ""

@@ -125,7 +125,7 @@ def test_the_capacities_page_lists_the_capacity_findings():
     from reports.powerbi.report import _content_specs
     table = next(t for t in _content_specs()["capacities"]["tables"] if t["title"].startswith("Capacity findings"))
     assert table["entity"] == "gold_findings" and table["where"] == [("gold_findings", "rule_id", sorted(CAPACITY_RULES))]
-    assert sorted(CAPACITY_RULES) == ["OPS-004", "OPS-008", "OPS-009"]
+    assert sorted(CAPACITY_RULES) == ["OPS-004", "OPS-008", "OPS-009", "OPS-011", "OPS-012"]
 
 
 def test_the_agents_know_capacity_findings_and_the_item_lists():

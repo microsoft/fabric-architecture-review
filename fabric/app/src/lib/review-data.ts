@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 export const architectureProfile = "far-architecture-v1";
-export const architectureProfileHash = "1c9d63560003a274463f16686965d95cf593d93b5de01c8214e97a48ca9718d6";
+export const architectureProfileHash = "7a3f53916306eafa8fda068f6702059515bb2e76ba0b0f44b250820f13c9ae3e";
 export const activeArchitectureRules = new Set([
     "ARCH-001",
     "ARCH-002",
@@ -23,6 +23,7 @@ export const activeArchitectureRules = new Set([
     "ARCH-018",
     "ARCH-019",
     "ARCH-020",
+    "ARCH-021",
     "GOV-001",
     "GOV-002",
     "GOV-003",
@@ -43,9 +44,13 @@ export const activeArchitectureRules = new Set([
     "OPS-008",
     "OPS-009",
     "OPS-010",
+    "OPS-011",
+    "OPS-012",
     "REL-001",
     "REL-002",
     "REL-003",
+    "REL-004",
+    "REL-005",
     "SEC-001",
     "SEC-002",
     "SEC-003",

@@ -2,15 +2,15 @@
 
 # Rule reference
 
-The review evaluates 70 architecture rules. Workspace rules produce one finding per
-workspace in scope; **capacity** rules (OPS-004, OPS-008, OPS-009) produce one finding per
+The review evaluates 75 architecture rules. Workspace rules produce one finding per
+workspace in scope; **capacity** rules (OPS-004, OPS-008, OPS-009, OPS-011, OPS-012) produce one finding per
 capacity, which every workspace on that capacity points to; **tenant-wide** rules produce one
 finding per review. The
 machine-readable catalogue is [config/review-checklist.yaml](../config/review-checklist.yaml).
 
 IDs are contiguous within a dimension (`ARCH`, `GOV`, `OPS`, `REL`, `SEC`). The original rules are ordered
-controls first, then signals, then coverage; rules added later (SEC-024 to SEC-027) keep every earlier
-identifier stable and follow them.
+controls first, then signals, then coverage; rules added later (ARCH-021, OPS-011, OPS-012, REL-004, REL-005
+and SEC-024 to SEC-027) keep every earlier identifier stable and follow them.
 
 | Kind | Meaning |
 | --- | --- |
@@ -33,6 +33,9 @@ How a rule becomes assessable:
 - **FUAM / FCA** rules (marked below) read the connected module's data. They are
   `not_applicable` when the module is not connected, and `missing_evidence` when its data
   is unreadable or older than `max_age_hours`. The rest of the review never depends on them.
+- **Planned** and **critical** rules judge only the workspaces and capacities you name in the
+  [planning and recovery declarations](far-policy-configuration.md#5-planning-and-recovery-declarations-thresholds-library).
+  They are `not_applicable` to everything else.
 
 ## Architecture
 
@@ -58,6 +61,7 @@ How a rule becomes assessable:
 | ARCH-018 | Signal | Power BI reports whose semantic model exists nowhere in the tenant | Reports that cannot show data. With a fresh FUAM a model in another workspace is found and not counted; without it such a report is listed as unresolved. Paginated reports are not counted |
 | ARCH-019 | Signal | Semantic models no report or other model uses, with no query or XMLA read in `window_days` (FUAM) | Models that may be unused. With FUAM a queried model is never flagged; without it Excel and Analyze in Excel use is not seen. A data store's default model is skipped, and a model that is not on a capacity has no recorded usage |
 | ARCH-020 | Coverage | Item and principal inventory collected completely | The review of the workspace is complete |
+| ARCH-021 | Signal (planned) | A workspace with a move declared in `planning__proposed_workspace_moves`: the proposed capacity's state and type, production and non-production sharing one capacity, a region change or a region outside `allowed_regions`, dependencies that would cross regions, the semantic models and dataflows in other workspaces that read from it, and the share of production on the proposed capacity | What the move would change. A planning aid from metadata, not a migration test; consumers outside the review scope are not seen |
 
 ## Governance
 
@@ -88,6 +92,8 @@ How a rule becomes assessable:
 | OPS-008 | Signal | The capacity the workspace runs on is not active (paused, suspended) | Everything on it is unavailable. One finding per capacity that every workspace on it points to |
 | OPS-009 | Signal | Capacity administrators against `min_capacity_admins` | A departure can leave the capacity without anyone to manage it. Counts only; one finding per capacity |
 | OPS-010 | Signal (declared, production) | Whether a declared production workspace is assigned to a deployment pipeline stage | Production has a tested path. Release through Git is not seen; pipelines the reviewer cannot see make a missing assignment missing evidence |
+| OPS-011 | Signal (FUAM, FCA optional) | Per F-SKU capacity over `window_days`: the share of time points above the SKU limit and above `capacity_fit_headroom_ratio`, and the 95th-percentile load as a share of the SKU. A larger SKU is the candidate above `capacity_fit_over_limit_max_ratio`; a smaller one when none was above the limit and its headroom holds the load, never below `minimum_capacity_skus`. With FCA, a larger candidate is checked against the regional capacity quota | A SKU to load-test, not a sizing decision. Needs seven days of time points; no price or cost is read. One finding per capacity |
+| OPS-012 | Signal (planned, FUAM and FCA optional) | A SKU declared in `planning__proposed_capacity_skus` against the declared minimum, the observed load (FUAM) and the regional capacity quota (FCA) | Eligible for a load test, conflicts, or insufficient evidence. One finding per capacity |
 
 ## Reliability
 
@@ -96,11 +102,13 @@ How a rule becomes assessable:
 | REL-001 | Signal (tenant, declared production) | The share of declared production workspaces on the largest capacity, and the capacities and regions behind them, against `capacity_concentration_max_ratio` | One capacity is one failure, pause and throttling domain. A second capacity that is paused or nearly empty does not spread the risk. Production workspaces in the review scope only |
 | REL-002 | Signal | Pipelines with two or more service-calling activities where no activity runs when another fails or completes | A failed step ends the run unnoticed by the pipeline. Names the pipelines by ID. A heuristic; alerts set up outside the pipeline are not seen |
 | REL-003 | Signal (declared, production) | Semantic models and dataflows of a production workspace that read from a workspace declared non-production | Production changes or stops when a test workspace does. Undeclared upstream workspaces are counted, not judged |
+| REL-004 | Control (critical) | Each workspace in `scope__critical_workspace_ids` has a declared recovery time objective, recovery point objective and procedure, and a restore test no older than `restore_test_max_age_days` | Recovery is declared and tested. A pass does not prove the objectives can be met; a test dated after the review is `unknown` |
+| REL-005 | Signal (critical) | For a critical workspace: its Git connection, a capacity that is not active or hosts other critical workspaces, and upstream workspaces that are not declared critical or run in another region | What would slow a recovery. Data replication, backups and copies outside Fabric are not seen |
 
 Reliability is also covered where the data lives: source control (OPS-001), deployment pipelines (OPS-010),
 capacity state, administrators and throttling (OPS-008, OPS-009, OPS-004), refresh and item failures (OPS-005,
 OPS-002), production isolation (ARCH-006), pipeline retry and timeout (ARCH-013), gateway redundancy (SEC-010) and
-administrator continuity (GOV-001).
+administrator continuity (GOV-001). REL-004 and REL-005 add the recovery you declare for critical workspaces.
 
 ## Security
 
@@ -156,6 +164,7 @@ lists none, and the counts beside a finding always hold the true totals. At most
 | ARCH-013, REL-002 | Pipelines with an activity without retry or on the default timeout; pipelines with no failure path |
 | ARCH-014, REL-003 | Semantic models and dataflows that read from another workspace; those of a production workspace that read from a non-production one |
 | ARCH-015 | Legacy items |
+| ARCH-021 | Semantic models and dataflows in other workspaces that read from the workspace you plan to move |
 | ARCH-018, ARCH-019 | Reports without a semantic model; models no report uses |
 | GOV-005, SEC-012 | Semantic models that are not endorsed; items without a sensitivity label |
 | GOV-008 (FUAM) | The oldest stale items |
@@ -198,10 +207,12 @@ return is `missing_evidence`, never a pass, and the finding lists the API names 
 
 ## What the review does not cover
 
-Monitoring beyond the signals above, capacity sizing, refresh and job-run history, and
-cost and billing analysis belong to FUAM and FCA. Disaster recovery is not checked: no
-Fabric API exposes capacity replication, backup or recovery objectives, so recovery time and
-recovery point are a decision to document, not a result the review can give. Semantic model best practices, DAX and
+Monitoring beyond the signals above, refresh and job-run history, and cost and billing analysis belong
+to FUAM and FCA. OPS-011 and OPS-012 suggest an F SKU to load-test from three load aggregates FUAM holds;
+they are not a sizing decision, read no price or cost, and leave the capacity's detailed telemetry to
+FUAM and the Capacity Metrics app. Disaster recovery is not measured: no Fabric API exposes capacity
+replication, backup or recovery objectives, so REL-004 and REL-005 check only what you declare for
+critical workspaces and never prove that the objectives can be met. Semantic model best practices, DAX and
 VertiPaq optimization belong to FUAM's model analysis. The FUAM and FCA rules here read
 those modules' aggregated data only to point at architectural concerns; they never replace
 their reports. See [Connect FUAM and FCA](../config/sources.yaml).

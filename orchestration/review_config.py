@@ -10,9 +10,10 @@ import json
 import math
 import os
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlparse
 from uuid import UUID
 
 import yaml
@@ -22,6 +23,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_VERSION = 3
 ENVIRONMENTS = {"production", "nonproduction", "unknown"}
 SOURCE_KEYS = {"enabled", "workspace_id", "lakehouse_id", "max_age_hours"}
+# Fabric F SKUs and their capacity units. A candidate or declared SKU is always one of these.
+F_SKU_UNITS = {f"F{2 ** power}": 2 ** power for power in range(1, 14)}
+RECOVERY_FIELDS = {"rto_hours", "rpo_hours", "procedure_url", "restore_tested_on"}
 
 
 def read_yaml(path: Path) -> dict[str, Any]:
@@ -67,6 +71,48 @@ def validate_thresholds(values: dict[str, Any]) -> None:
             validate_rule_threshold(key, value)
 
 
+def _validate_declared_fields(entry: dict[str, Any]) -> None:
+    """The planning and recovery fields a declared workspace or capacity may carry."""
+    if "critical" in entry and entry["critical"] is not True:
+        raise ValueError("critical is either true or absent.")
+    if "proposed_capacity_id" in entry:
+        entry["proposed_capacity_id"] = canonical_id(entry["proposed_capacity_id"], "proposed capacity")
+    for key in ("proposed_sku", "minimum_sku"):
+        if key in entry and entry[key] not in F_SKU_UNITS:
+            raise ValueError(f"{key} must be a Fabric F SKU, for example F64.")
+    if "recovery" in entry:
+        recovery = entry["recovery"]
+        if not isinstance(recovery, dict) or not recovery or set(recovery) - RECOVERY_FIELDS:
+            raise ValueError("Invalid recovery declaration.")
+        if entry.get("critical") is not True:
+            raise ValueError(f"{entry['id']} has a recovery declaration but is not in scope.critical_workspace_ids.")
+        for key in ("rto_hours", "rpo_hours"):
+            value = recovery.get(key)
+            if key in recovery and (isinstance(value, bool) or not isinstance(value, (int, float))
+                                    or not math.isfinite(value) or value < 0):
+                raise ValueError(f"recovery {key} must be a nonnegative number of hours.")
+        if "procedure_url" in recovery and not _is_https_url(recovery["procedure_url"]):
+            raise ValueError("recovery procedure_url must be an https link.")
+        if "restore_tested_on" in recovery:
+            _iso_date(recovery["restore_tested_on"], "recovery restore_tested_on")
+
+
+def _is_https_url(value: Any) -> bool:
+    if not isinstance(value, str) or not re.fullmatch(r"https://[^\s,;]+", value):
+        return False
+    return bool(urlparse(value).netloc)
+
+
+def _iso_date(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise ValueError(f"{label} must be a date written YYYY-MM-DD.")
+    try:
+        date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f"{label} must be a valid date written YYYY-MM-DD.") from exc
+    return value
+
+
 def validate_profiles(values: dict[str, Any]) -> None:
     from orchestration.rule_policy import validate_override
     if set(values) - {"workspaces", "capacities", "rule_profiles", "default_rule_profile"}:
@@ -93,7 +139,9 @@ def validate_profiles(values: dict[str, Any]) -> None:
         for entry in entries:
             allowed_entry = {"id", "profile"}
             if section == "capacities":
-                allowed_entry.update({"arm_resource_id", "inherit_rules"})
+                allowed_entry.update({"arm_resource_id", "inherit_rules", "proposed_sku", "minimum_sku"})
+            else:
+                allowed_entry.update({"critical", "proposed_capacity_id", "recovery"})
             if not isinstance(entry, dict) or set(entry) - allowed_entry:
                 raise ValueError(f"Invalid {section} entry.")
             entity_id = canonical_id(entry.get("id"), section)
@@ -103,6 +151,7 @@ def validate_profiles(values: dict[str, Any]) -> None:
             entry["id"] = entity_id
             if "inherit_rules" in entry and not isinstance(entry["inherit_rules"], bool):
                 raise ValueError("inherit_rules must be Boolean.")
+            _validate_declared_fields(entry)
             if "arm_resource_id" in entry:
                 resource = entry["arm_resource_id"]
                 if not isinstance(resource, str) or not re.fullmatch(
@@ -176,6 +225,68 @@ def validate_declarations(values: dict[str, Any]) -> None:
             raise ValueError(f"Unknown or missing policy variable in {group}.")
 
 
+def _pairs(value: Any, label: str) -> list[tuple[str, str]]:
+    """``<guid>=<value>`` pairs; each GUID at most once."""
+    result: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for pair in _items(value, label):
+        key, separator, item = pair.partition("=")
+        if not separator or not key or not item:
+            raise ValueError(f"{label} entries must be <guid>=<value>.")
+        identity = canonical_id(key, label)
+        if identity in seen:
+            raise ValueError(f"{identity} is declared more than once in {label}.")
+        seen.add(identity)
+        result.append((identity, item))
+    return result
+
+
+def _hours(value: str, label: str) -> float:
+    if not re.fullmatch(r"\d+(?:\.\d+)?", value):
+        raise ValueError(f"{label} values must be a nonnegative number of hours.")
+    return float(value)
+
+
+def _declare_planning_and_recovery(profiles: dict[str, Any], capacities: dict[str, dict[str, Any]],
+                                   scope: dict[str, Any], planning: dict[str, Any], recovery: dict[str, Any]) -> None:
+    """Attach the planning and recovery declarations to the workspaces and capacities they name."""
+    workspaces = {entry["id"]: entry for entry in profiles["workspaces"]}
+
+    def entity(table: dict[str, dict[str, Any]], section: str, identity: str) -> dict[str, Any]:
+        if identity not in table:
+            table[identity] = {"id": identity}
+            profiles[section].append(table[identity])
+        return table[identity]
+
+    critical: set[str] = set()
+    for raw in _items(scope["critical_workspace_ids"], "scope.critical_workspace_ids"):
+        identity = canonical_id(raw, "scope.critical_workspace_ids")
+        if identity in critical:
+            raise ValueError(f"{identity} is declared more than once in scope.critical_workspace_ids.")
+        critical.add(identity)
+        entity(workspaces, "workspaces", identity)["critical"] = True
+    for identity, target in _pairs(planning["proposed_workspace_moves"], "planning.proposed_workspace_moves"):
+        entity(workspaces, "workspaces", identity)["proposed_capacity_id"] = canonical_id(
+            target, "planning.proposed_workspace_moves")
+    for key, field in (("proposed_capacity_skus", "proposed_sku"), ("minimum_capacity_skus", "minimum_sku")):
+        for identity, sku in _pairs(planning[key], f"planning.{key}"):
+            if sku.upper() not in F_SKU_UNITS:
+                raise ValueError(f"planning.{key} values must be Fabric F SKUs, for example F64.")
+            entity(capacities, "capacities", identity)[field] = sku.upper()
+    readers = {
+        "recovery_time_objective_hours": ("rto_hours", _hours),
+        "recovery_point_objective_hours": ("rpo_hours", _hours),
+        "procedure_urls": ("procedure_url", lambda value, label: value),
+        "last_restore_test_dates": ("restore_tested_on", _iso_date),
+    }
+    for key, (field, parse) in readers.items():
+        label = f"recovery.{key}"
+        for identity, value in _pairs(recovery[key], label):
+            if identity not in critical:
+                raise ValueError(f"{identity} in {label} is not in scope.critical_workspace_ids.")
+            entity(workspaces, "workspaces", identity).setdefault("recovery", {})[field] = parse(value, label)
+
+
 def declared_profiles(values: dict[str, Any]) -> dict[str, Any]:
     """Turn the fixed scope and policy variables into the profiles the rules resolve against."""
     validate_declarations(values)
@@ -206,6 +317,7 @@ def declared_profiles(values: dict[str, Any]) -> dict[str, Any]:
             capacities[identity] = {"id": identity}
             profiles["capacities"].append(capacities[identity])
         capacities[identity]["arm_resource_id"] = resource
+    _declare_planning_and_recovery(profiles, capacities, scope, values["planning"], values["recovery"])
     overrides: dict[str, Any] = {}
     for key, rule_id in POLICY_LISTS.items():
         items = _items(policy[key], f"policy.{key}", spaced=key in SPACED_LISTS)

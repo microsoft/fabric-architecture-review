@@ -21,10 +21,12 @@ from tests._far_surfaces import FORBIDDEN_TABLES
 
 MODEL_ID = "00000000-0000-0000-0000-000000000001"
 CENTRAL_PAGES = ["Home", "Overview", "Findings", "Action plan", "Items to review", "Workspaces", "Capacities & storage", "Model security", "Tenant settings",
-                 "Dependencies", "Rule catalogue", "Evidence coverage", "Trends", "Model roles"]
+                 "Dependencies", "Rule catalogue", "Evidence coverage", "Trends", "Changes", "Dependency impact",
+                 "Capacity fit & recovery", "Model roles"]
 # Reached only by drilling through from another page: hidden, bound to a field, with a Back button and no slicers.
-DRILL_PAGES = {"Model roles"}
-OWNER_PAGES = ["Home", "Overview", "My findings", "My workspaces", "Architectural inventory", "Evidence coverage"]
+DRILL_PAGES = {"Model roles", "Workspace detail"}
+OWNER_PAGES = ["Home", "Fix first", "Overview", "My findings", "Changes", "Recovery readiness", "My workspaces",
+               "Architectural inventory", "Evidence coverage", "Workspace detail"]
 REPORTS = {
     "central": (central_report, central_bim, CENTRAL_PAGES),
     "owner": (owner_report, owner_bim, OWNER_PAGES),

@@ -88,13 +88,17 @@ Global defaults for the signals and for GOV-001. Variable names are
 | `operations__refresh_failure_max_ratio` | OPS-005 (FUAM) | `0.2` |
 | `operations__workspace_cu_max_ratio` | OPS-007 (FUAM) | `0.5` |
 | `operations__min_capacity_admins` | OPS-009 | `2` |
-| `operations__capacity_concentration_max_ratio` | REL-001 | `0.8` |
+| `operations__capacity_concentration_max_ratio` | REL-001, ARCH-021 | `0.8` |
+| `operations__capacity_fit_headroom_ratio` | OPS-011, OPS-012 (FUAM) | `0.8` |
+| `operations__capacity_fit_over_limit_max_ratio` | OPS-011 (FUAM) | `0.01` |
+| `operations__restore_test_max_age_days` | REL-004 | `180` |
 | `security__broad_access_max_principals` | SEC-009 | `10` |
 | `security__gateway_min_version` | SEC-010 | empty (off) |
 | `security__label_min_ratio` | SEC-012 | `0.5` |
 
 Ratios are values from 0 to 1; counts are non-negative integers. Only
-`governance__min_admins` can affect the score. Every other parameter tunes a
+`governance__min_admins` and `operations__restore_test_max_age_days` can affect the score,
+the second only for workspaces you declare critical. Every other parameter tunes a
 non-scored signal.
 
 ## 4. Scope and policy declarations (Thresholds library)
@@ -117,7 +121,8 @@ lines only). Leave a value empty to declare nothing.
 | `scope__nonproduction_workspace_ids` | Workspaces that are not production |
 | `scope__production_capacity_ids` | Capacities whose workspaces are production |
 | `scope__nonproduction_capacity_ids` | Capacities whose workspaces are not production |
-| `scope__capacity_arm_resource_ids` | Optional `<capacity-guid>=<azure-resource-id>` pairs so a connected FCA can add the capacity's region |
+| `scope__capacity_arm_resource_ids` | Optional `<capacity-guid>=<azure-resource-id>` pairs so a connected FCA can add the capacity's region, and its regional capacity quota for OPS-011 and OPS-012 |
+| `scope__critical_workspace_ids` | Workspaces whose recovery is checked by REL-004 and REL-005. Independent of the production declaration; see [section 5](#5-planning-and-recovery-declarations-thresholds-library) |
 | `policy__allowed_item_types` | ARCH-001, for example `Lakehouse, Notebook, DataPipeline` |
 | `policy__allowed_capacity_ids` | ARCH-002, capacities production workspaces must use |
 | `policy__allowed_storage_modes` | ARCH-003, any of `Import`, `DirectQuery`, `DirectLake`, `Dual` |
@@ -212,3 +217,79 @@ Before enabling role details:
   review rather than per workspace.
 - Per-workspace exceptions are not supported; keep an exempt workspace out of the review
   with `WORKSPACE_IDS` or list it as non-production.
+
+## 5. Planning and recovery declarations (Thresholds library)
+
+These variables are optional. Each rule they feed is **not applicable** to every workspace or
+capacity you do not name, so a review without them is unchanged. Values are
+`<guid>=<value>` pairs, separated like a list; a value never contains a space, comma or
+semicolon. A GUID named twice in one variable, a malformed value, or a recovery value for a
+workspace that is not declared critical stops the run before collection.
+
+| Variable | Declares | Example |
+| --- | --- | --- |
+| `planning__proposed_workspace_moves` | ARCH-021: the capacity each workspace would move to | `11111111-1111-1111-1111-111111111111=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa` |
+| `planning__proposed_capacity_skus` | OPS-012: the F SKU each capacity would get | `aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa=F32` |
+| `planning__minimum_capacity_skus` | OPS-011 and OPS-012: the smallest F SKU a capacity may use | `aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa=F64` |
+| `recovery__recovery_time_objective_hours` | REL-004: how long a critical workspace may be down | `11111111-1111-1111-1111-111111111111=4` |
+| `recovery__recovery_point_objective_hours` | REL-004: how much data, in hours, it may lose | `11111111-1111-1111-1111-111111111111=24` |
+| `recovery__procedure_urls` | REL-004: an https link to its recovery procedure | `11111111-1111-1111-1111-111111111111=https://contoso.sharepoint.com/sites/data/recovery` |
+| `recovery__last_restore_test_dates` | REL-004: the date of its last successful restore test | `11111111-1111-1111-1111-111111111111=2026-10-01` |
+
+### Change impact (ARCH-021)
+
+The **Dependency impact** report page lists, for every review, the semantic models and dataflows
+that read from another workspace in the review scope. Declare a planned move to also see what it
+would change: the proposed capacity's state and type, production and non-production sharing one
+capacity, a region change or a region outside `policy__allowed_regions`, dependencies that would
+cross regions, the items in other workspaces that read from it, and the share of production on the
+proposed capacity (against `operations__capacity_concentration_max_ratio`). It is a planning aid
+from metadata, not a migration test.
+
+The **Changes** report page compares each finding with the latest review captured before it that ran the
+same rule logic and reviewed the same workspaces: new, resolved, still open, changed or no longer reviewed. A full
+review is never compared with a targeted one. A flagged finding that can no longer be assessed (unknown, missing
+evidence, or a tenant-wide check a targeted review cannot judge) is reported as no longer assessed, never as resolved.
+The first review after an upgrade has nothing to compare with. When the declarations differ between the two reviews, each row
+says so, because a new declaration can change a result without any change in the estate.
+
+### Capacity fit (OPS-011, OPS-012)
+
+OPS-011 needs FUAM. Over `operations__window_days` it reads three aggregates per capacity from FUAM's
+capacity time points: the share above the SKU limit, the share above
+`operations__capacity_fit_headroom_ratio`, and the 95th-percentile load as a share of the SKU. When more
+than `operations__capacity_fit_over_limit_max_ratio` of the time points were above the limit, the
+smallest larger F SKU whose headroom would hold that load is the candidate. When none was and a
+smaller SKU's headroom would hold it, that smaller SKU is the candidate, never below
+`planning__minimum_capacity_skus`. Fewer than seven days of time points report missing evidence. Trial,
+Premium and embedded capacities are not compared.
+
+OPS-012 judges a planned SKU: below the declared minimum, a smaller SKU whose headroom would not hold
+the observed load, or a larger SKU that the subscription's regional capacity quota cannot hold, is a
+conflict. Without the evidence to decide, the verdict is insufficient evidence; otherwise it is
+eligible for a load test.
+
+The quota check needs FCA with its optional **Load Quota** pipeline, and the capacity mapped in
+`scope__capacity_arm_resource_ids`. Without FCA a larger SKU is not checked against quota, and the
+finding says so.
+
+A candidate is never a sizing decision or a saving: bursting, smoothing, autoscale, growth and
+on-demand workloads are not modelled, and no price or cost is read. Load-test the candidate and check
+the cost in FCA before you change a SKU.
+
+### Recovery readiness (REL-004, REL-005)
+
+No Fabric API exposes replication, backup or recovery objectives, so the review checks what you
+declare. For each workspace in `scope__critical_workspace_ids`:
+
+- **REL-004** (control) passes when the recovery time objective, recovery point objective and procedure
+  are declared and the last restore test is no older than `operations__restore_test_max_age_days`. A
+  missing value or an outdated test fails it; a test dated after the review is unknown. A pass means
+  declared and tested, not that the objectives can be met.
+- **REL-005** (signal) points at what would slow a recovery: no Git connection, a capacity that is not
+  active or that hosts other critical workspaces, and upstream workspaces that are not declared
+  critical or run in another region.
+
+Declaring a workspace critical adds its Git connection to what the review reads. Record the new date
+after every restore test. The **Capacity fit & recovery** report page lists every critical workspace,
+including one outside the review scope, so a mistyped GUID is visible.

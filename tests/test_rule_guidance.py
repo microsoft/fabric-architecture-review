@@ -47,7 +47,7 @@ def test_every_reason_code_in_the_code_has_guidance():
 
 def test_rules_that_need_a_module_say_so_in_the_catalogue():
     rows = {row["rule_id"]: row for row in catalog()}
-    assert len(rows) == len(ACTIVE_RULE_IDS) == 70
+    assert len(rows) == len(ACTIVE_RULE_IDS) == 75
     for rule_id, module in ENRICHMENT_SOURCES.items():
         assert module.upper() in rows[rule_id]["requires"]
     assert rows["ARCH-001"]["requires"].startswith("A declaration")

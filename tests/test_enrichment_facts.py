@@ -12,7 +12,8 @@ from uuid import UUID
 import pytest
 
 from collectors import enrichment_facts
-from collectors.enrichment_facts import CHUNK, ENRICHMENT_FAMILIES, FUAM_FAMILIES, fca_capacity_tags, fuam_facts
+from collectors.enrichment_facts import (CHUNK, ENRICHMENT_FAMILIES, FUAM_FAMILIES, fca_capacity_quota, fca_capacity_tags,
+                                        fuam_facts)
 from collectors.far_evidence import CONTRACTS, bind
 from orchestration.review_config import (
     ROOT, capture, declared_profiles, local_configuration, read_snapshot, read_yaml,
@@ -52,13 +53,15 @@ REFRESH_NEWEST = "MAX(LastRefreshStartTime)"
 USAGE = "OperationName = 'Query'"
 LOOKUP_IDS = "type = 'SemanticModel'"
 LOOKUP_NEWEST = "MAX(fuam_modified_at) AS newest FROM dbo.active_items"
+LOAD = "PERCENTILE_CONT(0.95)"
+LOAD_NEWEST = "MAX(TimePoint) AS newest"
 
 # The marker whose failure affects exactly one family.
 OWN_MARKER = {
     "workspace_activity": ACTIVITY_BOUNDS, "item_age": ITEM_AGE, "domains": DOMAINS,
     "item_operations": OPERATIONS, "capacity_totals": TOTALS, "capacity_throttling": THROTTLING,
     "publish_to_web": SNAPSHOT, "org_links": ORG_SNAPSHOT, "refresh_health": REFRESHES,
-    "model_usage": USAGE, "model_lookup": LOOKUP_NEWEST,
+    "model_usage": USAGE, "model_lookup": LOOKUP_NEWEST, "capacity_load": LOAD,
 }
 TABLES = {
     "workspace_activity": "activities", "item_age": "active_items", "domains": "workspaces",
@@ -66,6 +69,7 @@ TABLES = {
     "capacity_throttling": enrichment_facts.KIND_METRICS, "publish_to_web": "widelyshared_publishtoweb",
     "org_links": "widelyshared_organization_links", "refresh_health": "capacity_refreshable_details",
     "model_usage": enrichment_facts.ITEM_METRICS, "model_lookup": "active_items",
+    "capacity_load": enrichment_facts.TIMEPOINTS,
 }
 
 
@@ -101,6 +105,9 @@ def happy():
         USAGE: [{"ItemId": ITEM.upper(), "operation_count": Decimal(7)}],
         LOOKUP_IDS: [{"id": ITEM.upper(), "workspaceId": OTHER_WS.upper()}],
         LOOKUP_NEWEST: [{"newest": recent}],
+        LOAD: [{"CapacityId": CAP.upper(), "timepoint_count": Decimal(28800), "observed_days": 10,
+                "over_limit_count": 3, "above_headroom_count": Decimal(40), "p95_load_percent": Decimal("62.5")}],
+        LOAD_NEWEST: [{"newest": NOW - timedelta(hours=20)}],
     }
 
 
@@ -323,7 +330,7 @@ def test_every_family_failing_still_returns_every_family():
     ("capacity_throttling", THROTTLING), ("capacity_throttling", KIND_NEWEST), ("item_operations", ITEM_NEWEST),
     ("publish_to_web", SNAPSHOT), ("publish_to_web", PUBLISHED), ("org_links", ORG_SNAPSHOT),
     ("org_links", ORG_LINKS), ("refresh_health", REFRESHES), ("refresh_health", REFRESH_NEWEST),
-    ("model_usage", USAGE), ("model_lookup", LOOKUP_NEWEST),
+    ("model_usage", USAGE), ("model_lookup", LOOKUP_NEWEST), ("capacity_load", LOAD), ("capacity_load", LOAD_NEWEST),
 ])
 @pytest.mark.parametrize("columns", [{"unexpected": 1}, "extra", "missing"])
 def test_incompatible_column_sets_are_reported(family, marker, columns):
@@ -610,6 +617,52 @@ def test_capacity_tags_incompatible_schema(row):
     assert "secret" not in json.dumps(entry)
 
 
+def test_capacity_load_keeps_three_shares_per_capacity_and_no_compute_value():
+    lakehouse = Lakehouse()
+    entry = collect(lakehouse)["capacity_load"]
+    assert entry["rows"] == [{"capacity_id": CAP, "timepoint_count": 28800, "observed_days": 10, "over_limit_count": 3,
+                              "above_headroom_count": 40, "p95_load_percent": 62.5}]
+    assert (entry["headroom_ratio"], entry["window_days"]) == (THRESHOLDS["operations"]["capacity_fit_headroom_ratio"],
+                                                               THRESHOLDS["operations"]["window_days"])
+    statement = lakehouse.matching(LOAD)[0]
+    assert "TotalCUUsagePercentage > 80.0000" in statement and f"TimePoint >= '{(NOW - timedelta(days=30)):%Y-%m-%d}'" in statement
+    assert "TotalCUs" not in statement and "SKUCUByTimePoint" not in statement
+
+
+QUOTA_ROW = {"SubId": SUBSCRIPTION.upper(), "RegionId": "westeurope", "quota_limit": 128, "quota_usage": 72,
+             "collected_at": NOW - timedelta(hours=6)}
+
+
+def test_capacity_quota_reads_the_latest_capacity_quota_of_mapped_subscriptions_only():
+    statements = []
+
+    def query(statement):
+        statements.append(statement)
+        return [dict(QUOTA_ROW)]
+
+    entry = fca_capacity_quota(query, FCA_CONNECTION, {SUBSCRIPTION}, NOW)
+    assert (entry["status"], entry["table"], entry["freshness_status"]) == ("collected", "quota_fabric", "recent")
+    assert entry["rows"] == [{"subscription_id": SUBSCRIPTION, "region": "westeurope", "quota_limit": 128, "quota_usage": 72}]
+    assert "QuotaId = 'CapacityQuota'" in statements[0] and in_lists(statements[0]) == [[SUBSCRIPTION]]
+    assert "cost" not in statements[0].casefold()
+
+
+@pytest.mark.parametrize("subscriptions, rows, code", [
+    (set(), [QUOTA_ROW], "capacity_resource_bridge_missing"),
+    ({SUBSCRIPTION}, [], "no_quota_snapshot"),
+    ({SUBSCRIPTION}, [QUOTA_ROW, QUOTA_ROW], "incompatible_identity"),
+    ({SUBSCRIPTION}, [{**QUOTA_ROW, "BilledCost": 1}], "incompatible_schema"),
+])
+def test_capacity_quota_gaps_are_reported_with_a_code(subscriptions, rows, code):
+    entry = fca_capacity_quota(lambda statement: [dict(row) for row in rows], FCA_CONNECTION, subscriptions, NOW)
+    assert (entry["status"], entry["reason_code"], entry["rows"]) == ("unavailable", code, [])
+
+
+def test_capacity_quota_older_than_the_age_limit_is_stale():
+    old = {**QUOTA_ROW, "collected_at": NOW - timedelta(hours=FCA_CONNECTION["max_age_hours"] + 1)}
+    assert fca_capacity_quota(lambda statement: [old], FCA_CONNECTION, {SUBSCRIPTION}, NOW)["freshness_status"] == "stale"
+
+
 # --- bind --------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -641,6 +694,9 @@ class Estate:
                 if self.fail_tags:
                     raise RuntimeError(SECRET)
                 return tag_rows(*self.tags)
+            if "dbo.quota_fabric" in statement:
+                return [{"SubId": SUBSCRIPTION.upper(), "RegionId": "westeurope", "quota_limit": 128, "quota_usage": 72,
+                         "collected_at": NOW - timedelta(hours=6)}]
             return [{"ResourceId": ARM, "ResourceName": "prod", "RegionId": "westeurope", "ResourceKey": 1}]
         if "dbo.tenant_settings" in statement:
             return []
@@ -671,7 +727,7 @@ def test_bind_populates_every_rule_fact_family_and_coverage(snapshot):
     assert set(covered) == ENRICHMENT_FAMILIES
     for family, entry in covered.items():
         assert entry["status"] == "collected"
-        assert entry["source"] == ("fca" if family == "capacity_tags" else "fuam")
+        assert entry["source"] == ("fca" if family in {"capacity_tags", "capacity_quota"} else "fuam")
         assert entry["table"] == result["rule_facts"][family]["table"]
         assert entry["row_count"] == len(result["rule_facts"][family]["rows"])
     json.dumps(result, default=str)
@@ -741,7 +797,7 @@ def test_bind_without_fuam_records_only_the_fca_family(snapshot, tmp_path_factor
     config["sources"]["fca"].update(enabled=True)
     estate = Estate()
     result = bind({**snapshot, "configuration": config}, SCOPE, estate, now=NOW)
-    assert set(result["rule_facts"]) == {"capacity_tags"}
+    assert set(result["rule_facts"]) == {"capacity_tags", "capacity_quota"}
     assert not estate.statements("fuam")
     assert {"source": "fuam", "status": "disabled"} in result["coverage"]
 

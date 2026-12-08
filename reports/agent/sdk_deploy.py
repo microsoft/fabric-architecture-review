@@ -44,6 +44,7 @@ APPROVED_GOLD_TABLES: FrozenSet[str] = frozenset({
     "gold_reports", "gold_notebooks", "gold_pipelines", "gold_lakehouses",
     "gold_lineage_edges", "gold_finding_targets", "gold_finding_items", "gold_severity_matrix",
     "gold_release", "gold_source_coverage", "gold_rules",
+    "gold_finding_changes", "gold_dependency_impact", "gold_capacity_fit", "gold_recovery_readiness",
 })
 
 # The only approved tables the Lakehouse source may expose: static estate and the rule catalogue. Decisions, such as
@@ -51,6 +52,7 @@ APPROVED_GOLD_TABLES: FrozenSet[str] = frozenset({
 _LAKEHOUSE_TABLES: FrozenSet[str] = frozenset({
     "gold_workspaces", "gold_capacities", "gold_capacity_items", "gold_semantic_models", "gold_reports",
     "gold_notebooks", "gold_pipelines", "gold_lakehouses", "gold_source_coverage", "gold_rules",
+    "gold_dependency_impact",
 })
 
 # Tables to leave unselected by default. Empty today: every approved table is

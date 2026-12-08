@@ -643,7 +643,7 @@ def collected(wid, capacity, name):
 def test_analyzer_emits_every_rule_with_the_right_cardinality(isolated, tmp_path):
     workspaces = [collected(PROD, CAP_A, "first"), collected(NONPROD, CAP_A, "second"), collected(OTHER, CAP_B, "third")]
     rows = run_analyzer(tmp_path, workspaces)
-    assert len(ACTIVE_RULE_IDS) == 70
+    assert len(ACTIVE_RULE_IDS) == 75
     assert {row["rule_id"] for row in rows} == ACTIVE_RULE_IDS
     per_rule = {}
     for row in rows:

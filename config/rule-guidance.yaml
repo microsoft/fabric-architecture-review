@@ -103,6 +103,10 @@ rules:
     why: "Every result for a workspace is only as complete as its item and member inventory."
     fix: "If the inventory is incomplete, rerun the collection and check the identity's admin access and any workspace errors in the run output."
     configure: ""
+  ARCH-021:
+    why: "Moving a workspace to another capacity can put production beside test work, change its region, cut it off from the items that read from it, or pile more production onto one capacity."
+    fix: "Review the signal codes before the move: choose an active, production-grade capacity in an allowed region, keep production and non-production apart, and plan for the workspaces that read from this one."
+    configure: "planning__proposed_workspace_moves"
   GOV-001:
     why: "With a single administrator, a departure or locked account leaves the workspace with nobody who can manage access."
     fix: "Add at least the required number of independent individual administrators to the workspace."
@@ -183,6 +187,14 @@ rules:
     why: "A production workspace that is changed in place has no tested path to production and no way to compare stages."
     fix: "Assign the workspace to the production stage of a deployment pipeline, or release it through Git and document that choice."
     configure: "scope__production_workspace_ids"
+  OPS-011:
+    why: "A capacity that runs above its SKU limit is throttled, and one with a lot of unused headroom may be larger than the workload needs."
+    fix: "Load-test the candidate SKU before you change it, using the Fabric Capacity Metrics app, and check FCA for the cost side. Raise the floor in planning__minimum_capacity_skus if a feature or free viewers need a larger SKU."
+    configure: "operations__capacity_fit_headroom_ratio, operations__capacity_fit_over_limit_max_ratio, planning__minimum_capacity_skus"
+  OPS-012:
+    why: "A planned SKU change can fall below what a feature needs, leave too little headroom for the load, or be blocked by the subscription's regional quota."
+    fix: "Resolve each conflict before the change: keep the SKU at or above the declared minimum, choose a SKU whose headroom holds the observed load, or request more regional quota. Then load-test it."
+    configure: "planning__proposed_capacity_skus, planning__minimum_capacity_skus, operations__capacity_fit_headroom_ratio"
   REL-001:
     why: "Production workspaces on one capacity share one failure domain: a pause, an overload or a regional problem stops all of them, and Fabric does not move the workload to another capacity by itself."
     fix: "Decide how production would run if that capacity were lost. Consider a second capacity, in another region where your residency rules allow it, and document how workspaces would be reassigned."
@@ -195,6 +207,14 @@ rules:
     why: "A production model or dataflow that reads from a non-production workspace changes or breaks when that workspace is edited, refreshed, paused or deleted."
     fix: "Point the production item at a production source, or promote the upstream item to a production workspace."
     configure: "scope__production_workspace_ids, scope__nonproduction_workspace_ids"
+  REL-004:
+    why: "Without agreed objectives, a written procedure and a recent restore test, nobody knows how long a critical workload would be down or how much data it would lose."
+    fix: "Agree the recovery time and recovery point objectives with the business, document the procedure, run a restore test and record its date in the recovery variables."
+    configure: "scope__critical_workspace_ids, recovery__recovery_time_objective_hours, recovery__recovery_point_objective_hours, recovery__procedure_urls, recovery__last_restore_test_dates, operations__restore_test_max_age_days"
+  REL-005:
+    why: "A critical workspace recovers only as fast as what it depends on: items without source control must be rebuilt by hand, and an upstream workspace with no recovery plan or in another region can hold it back."
+    fix: "Connect the workspace to Git, declare and test the recovery of its upstream workspaces, and spread critical workspaces over more than one active capacity."
+    configure: "scope__critical_workspace_ids"
   SEC-001:
     why: "Direct access outside the approved list bypasses group-based access control and is easy to forget."
     fix: "Remove the principals that are not approved, or grant access through a group and add the principal to policy__allowed_principal_ids if it is intended."
@@ -499,3 +519,39 @@ reasons:
   declared_models_not_found:
     meaning: "A model you declared was not found in the reviewed workspaces, so its requirement is not being checked."
     action: "Correct the model ID in policy__rls_required_model_ids or policy__ols_required_model_ids, or review the workspace that holds it."
+  no_move_declared:
+    meaning: "No move to another capacity is planned for this workspace."
+    action: "No action needed. Declare a move in planning__proposed_workspace_moves to see its impact."
+  proposed_capacity_not_found:
+    meaning: "The capacity you plan to move the workspace to is not among the capacities the review could read."
+    action: "Check the capacity GUID in planning__proposed_workspace_moves and that the review identity can read the capacity."
+  capacity_not_in_inventory:
+    meaning: "The capacity was not among the capacities the review could read."
+    action: "Check that the review identity can list capacities, then rerun the review."
+  sku_not_evaluated:
+    meaning: "Only Fabric F SKUs are compared; trial, Premium and embedded capacities are not."
+    action: "No action needed."
+  load_history_too_short:
+    meaning: "FUAM holds fewer than seven days of time points for this capacity, too few to judge weekly peaks."
+    action: "Wait until FUAM has collected a week of capacity metrics, then rerun the review."
+  no_proposed_sku:
+    meaning: "No SKU change is planned for this capacity."
+    action: "No action needed. Declare one in planning__proposed_capacity_skus to see what it would meet."
+  current_sku_not_comparable:
+    meaning: "The capacity does not run on an F SKU, so its observed load cannot be compared with the planned SKU."
+    action: "Load-test the planned SKU directly before the change."
+  no_quota_snapshot:
+    meaning: "FCA holds no capacity quota for the subscription of a mapped capacity."
+    action: "Turn on and run FCA's optional Load Quota pipeline, then rerun the review."
+  quota_not_in_source:
+    meaning: "FCA holds no capacity quota for this capacity's subscription and region."
+    action: "Run FCA's Load Quota pipeline for the subscription, or check the quota in the Azure portal."
+  not_declared_critical:
+    meaning: "The workspace is not declared critical, so its recovery is not checked."
+    action: "No action needed. Add the workspace to scope__critical_workspace_ids to check its recovery."
+  restore_test_date_in_future:
+    meaning: "The declared restore test date is after the review date."
+    action: "Correct the date in recovery__last_restore_test_dates, then rerun the review."
+  recovery_dependencies_unavailable:
+    meaning: "Neither the Git connection nor the administrator scan of the workspace could be read."
+    action: "Give the review identity access to the workspace's Git connection and rerun the review as a Fabric administrator."

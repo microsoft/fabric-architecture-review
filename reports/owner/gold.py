@@ -16,6 +16,19 @@ PARTIAL_NOTICE = (
     "are excluded. Zero failures does not establish complete coverage."
 )
 STATIC_NOTICE = "Architectural metadata only; heuristic signals need confirmation. Source and secrets are withheld."
+CHANGE_NOTICE = "Compared with the previous review of the same rule logic and workspaces; a changed configuration is flagged."
+RECOVERY_NOTICE = "Declared recovery objectives and the observed setup of a critical workspace; no restore is run."
+FINDING_CHANGE = "finding_change"
+RECOVERY_READINESS = "recovery_readiness"
+# Detail rows that describe the review rather than an item, so they never count as technical evidence.
+REVIEW_DETAIL_TYPES = frozenset({FINDING_CHANGE, RECOVERY_READINESS})
+_CHANGE_WORDS = {"new_issue": "new issue", "resolved": "resolved", "still_open": "still open",
+                 "no_longer_assessed": "could not be assessed this time", "status_changed": "status changed",
+                 "new_subject": "first review", "no_longer_reviewed": "no longer reviewed"}
+
+
+def _fit(text: str) -> str:
+    return text if len(text) <= 512 else text[:509] + "..."
 def _guid(value) -> str:
     try:
         return str(UUID(str(value)))
@@ -172,6 +185,11 @@ def build_owner_gold(governance_tables: dict[str, list[dict]]) -> dict[str, list
                        f"hidden tables {count('ols_table_count')}; hidden columns {count('ols_column_count')}; "
                        f"filter {row.get('filter_kind') or 'unknown'}",
              "notice": STATIC_NOTICE})
+    affected: dict[tuple[str, str], set[str]] = {}
+    for row in rows("gold_finding_items"):
+        wid = scope(row)
+        if wid is not None and _is_guid(row.get("item_id")):
+            affected.setdefault((wid, row.get("rule_id")), set()).add(_guid(row["item_id"]))
     for row in rows("gold_finding_targets"):
         wid = scope(row)
         rule = row.get("rule_id")
@@ -196,6 +214,7 @@ def build_owner_gold(governance_tables: dict[str, list[dict]]) -> dict[str, list
              "status_meaning": row.get("status_meaning"), "next_action": row.get("next_action"),
              "why_it_matters": row.get("why_it_matters"), "how_to_fix": row.get("how_to_fix"),
              "configure": row.get("configure"),
+             "affected_count": len(affected.get((wid, rule), ())),
              "notice": PARTIAL_NOTICE})
     for row in rows("gold_finding_items"):
         wid = scope(row)
@@ -208,6 +227,50 @@ def build_owner_gold(governance_tables: dict[str, list[dict]]) -> dict[str, list
         emit("owner_details", key, {**meta(wid), "detail_key": key, "detail_type": "finding_item", "item_id": iid,
              "item_name": _label(row.get("item_name")) or iid, "item_type": _label(row.get("item_type")),
              "signal_codes": rule, "detail": f"{rule}: {_label(row.get('reason'))}", "notice": STATIC_NOTICE})
+    for row in rows("gold_finding_changes"):
+        wid = scope(row)
+        rule, change = row.get("rule_id"), row.get("change")
+        if wid is None or rule not in ACTIVE_RULE_IDS or change not in _CHANGE_WORDS:
+            continue
+        key = _key(run_id, wid, rule, FINDING_CHANGE)
+        title = _label(row.get("title")) or rule
+        since = str(row.get("previous_run_timestamp") or "")[:10]
+        before, now = row.get("previous_status") or "not reviewed", row.get("current_status") or "not reviewed"
+        # A signal keeps its info status while its suggestion to review changes, so say so rather than "was info, now info".
+        movement = (f"{now} both times, review suggestion changed" if before == now and change in {"new_issue", "resolved"}
+                    else f"{now} both times" if before == now else f"was {before}, now {now}")
+        detail = (f"Change since the previous review{' of ' + since if since else ''}: {_CHANGE_WORDS[change]}; {movement}"
+                  + ("; the review configuration changed" if row.get("configuration_changed") in (True, 1) else ""))
+        emit("owner_details", key, {**meta(wid), "detail_key": key, "detail_type": FINDING_CHANGE,
+             "item_name": _fit(f"{rule} {title}"), "item_type": "Finding", "signal_codes": change,
+             "detail": _fit(detail), "notice": CHANGE_NOTICE})
+    for row in rows("gold_recovery_readiness"):
+        wid = scope(row)
+        if wid is None or row.get("in_review") not in (True, 1):
+            continue
+        key = _key(run_id, wid, RECOVERY_READINESS)
+        number = lambda column: row.get(column) if isinstance(row.get(column), (int, float)) and not isinstance(row.get(column), bool) else None
+        hours = lambda column: f"{number(column):g} h" if number(column) is not None else "not declared"
+        tested = row.get("restore_tested_on")
+        age = number("restore_test_age_days")
+        parts = [f"RTO {hours('rto_hours')}", f"RPO {hours('rpo_hours')}",
+                 "procedure " + ("declared" if row.get("procedure_url") else "not declared"),
+                 f"restore last tested {tested}" + (f" ({age:g} days ago)" if age is not None else "")
+                 if tested else "restore test not declared"]
+        if row.get("git_connected") in (True, False):
+            parts.append("Git " + ("connected" if row["git_connected"] else "not connected"))
+        if number("upstream_workspace_count") is not None:
+            parts.append(f"{number('upstream_workspace_count'):g} upstream workspace(s), "
+                         f"{number('upstream_without_declared_recovery') or 0:g} without declared recovery, "
+                         f"{number('upstream_in_other_region') or 0:g} in another region")
+        if row.get("missing_declarations"):
+            parts.append(f"missing: {_label(_fit(str(row['missing_declarations'])))}")
+        if row.get("dependency_codes"):
+            parts.append(f"dependency signals: {_label(_fit(str(row['dependency_codes'])))}")
+        emit("owner_details", key, {**meta(wid), "detail_key": key, "detail_type": RECOVERY_READINESS,
+             "item_name": names[wid], "item_type": "Workspace",
+             "signal_codes": _label(row.get("readiness_status")) or "unknown",
+             "detail": _fit("Recovery readiness: " + "; ".join(parts)), "notice": RECOVERY_NOTICE})
     for row in rows("gold_source_coverage"):
         wid = scope(row)
         if wid is None:
@@ -224,7 +287,8 @@ def build_owner_gold(governance_tables: dict[str, list[dict]]) -> dict[str, list
     for wid, name in names.items():
         output["owner_workspaces"].append({"workspace_id": wid, "workspace_name": name})
         own_findings = [r for r in output["owner_findings"] if r["workspace_id"] == wid]
-        details = [r for r in output["owner_details"] if r["workspace_id"] == wid]
+        details = [r for r in output["owner_details"] if r["workspace_id"] == wid
+                   and r["detail_type"] not in REVIEW_DETAIL_TYPES]
         output["owner_reviews"].append({**meta(wid), "workspace_name": name, "is_latest": True,
              "owner_fail_count": sum(r["is_fail"] for r in own_findings),
              "owner_finding_count": len(own_findings), "owner_detail_count": len(details),

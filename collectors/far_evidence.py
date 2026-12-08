@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from collectors._common import load_workspace_inventory
-from collectors.enrichment_facts import fca_capacity_tags, fuam_facts
+from collectors.enrichment_facts import fca_capacity_quota, fca_capacity_tags, fuam_facts
 from analyzers.far_profile import PROFILE_ID, PROFILE_SHA256, JUDGED_SETTING_NAMES
 from orchestration.review_config import canonical_id, read_snapshot
 
@@ -239,6 +239,10 @@ def bind(
             tags = fca_capacity_tags(lambda statement: query(source, statement), connection, mapping)
             result["rule_facts"]["capacity_tags"] = tags
             result["coverage"].append(_fact_coverage(source, "capacity_tags", tags))
+            quota = fca_capacity_quota(lambda statement: query(source, statement), connection,
+                                       {resource.split("/")[2] for resource in mapping}, now)
+            result["rule_facts"]["capacity_quota"] = quota
+            result["coverage"].append(_fact_coverage(source, "capacity_quota", quota))
             result["tables"]["far_evidence_capacity_resources"] = rows
             result["coverage"].append({
                 "source": source, "table": "resources",

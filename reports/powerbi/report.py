@@ -26,6 +26,10 @@ _SECURITY = "gold_model_security"
 _ROLES = "gold_model_security_roles"
 _ROLES_PAGE = "modelroles"
 _ITEMS = "gold_finding_items"
+_CHANGES = "gold_finding_changes"
+_IMPACT = "gold_dependency_impact"
+_FIT = "gold_capacity_fit"
+_RECOVERY = "gold_recovery_readiness"
 _ORANGE = "#FFA342"
 SECURITY_COLORS = {"present": "#248A85", "absent": _ORANGE, "unknown": "#97B7F3"}
 FILTER_COLORS = {"static": "#248A85", "dynamic": "#3D7DEB", "mixed": "#97B7F3", "constant": _ORANGE,
@@ -47,6 +51,9 @@ _PAGE_INDEX = [
     ("rules", "Rule catalogue", "Every rule: what it checks, why it matters, how to fix it and what it needs."),
     ("evidence", "Evidence coverage", "What was collected, from which source (FUAM, FCA, native) and how fresh it is."),
     ("trends", "Trends", "Run history for one rule-logic version; compare only runs of the same version."),
+    ("changes", "Changes", "What is new, resolved or still open since the previous review of the same rule logic and workspaces."),
+    ("impact", "Dependency impact", "Which workspaces read from each other, and what a planned move would change."),
+    ("planning", "Capacity fit & recovery", "Candidate SKUs to load-test and the recovery of critical workspaces."),
 ]
 
 
@@ -188,8 +195,8 @@ def _content_specs() -> dict[str, dict]:
             tables=[dict(title="Capacities based on last scan", entity="gold_capacities", sort="capacity_name",
                          weight=6, columns=["capacity_name", "sku", "state", "admin_count", "region", "fca_region",
                                             "missing_tags", "assigned_workspace_count"]),
-                    dict(title="Capacity findings: throttling, state and administrators", entity=F, sort="rule_id", weight=4,
-                         where=[(F, "rule_id", sorted(CAPACITY_RULES))],
+                    dict(title="Capacity findings: throttling, state, administrators and SKU fit", entity=F, sort="rule_id",
+                         weight=4, where=[(F, "rule_id", sorted(CAPACITY_RULES))],
                          columns=["workspace_name", "rule_id", "title", "status", "next_action"]),
                     dict(title="Semantic models", entity=MODEL_TABLE, sort="model_name", weight=4,
                          columns=["workspace_name", "model_name", "storage_mode"])]),
@@ -288,6 +295,53 @@ def _content_specs() -> dict[str, dict]:
                          columns=["run_timestamp", "profile_id", "profile_sha256", "configuration_sha256",
                                   "assessed_count", "pass_count", "fail_count", "unknown_count",
                                   "missing_evidence_count", "score", "score_status", "assessment_coverage"])]),
+        "changes": dict(
+            description="Each finding against the latest earlier review of the same rule logic and workspaces; empty after an upgrade until a second review runs. No longer assessed means the review could not decide, not that an issue was fixed. configuration_changed means the declarations differ.",
+            cards=[(F, "Compared Findings"), (F, "New Issues"), (F, "Resolved Issues"), (F, "Still Open Issues")],
+            slicers=[(_CHANGES, "change", "Change"), (_CHANGES, "dimension", "Dimension"),
+                     (_CHANGES, "subject_scope", "About")], slicer_row=2,
+            chart_rows=[_row(260,
+                             _bar("Findings by Change", _CHANGES, "change", "Compared Findings"),
+                             _bar("New Issues by Dimension", _CHANGES, "dimension", "New Issues", fill=BAD_FILL),
+                             _bar("Resolved Issues by Dimension", _CHANGES, "dimension", "Resolved Issues"))],
+            tables=[dict(title="Changes since the previous review", entity=_CHANGES, sort="change",
+                         columns=["subject_name", "rule_id", "title", "previous_status", "current_status", "change",
+                                  "configuration_changed", "previous_run_timestamp"])]),
+        "impact": dict(
+            description="Semantic models and dataflows that read from another workspace in the review: when the upstream workspace changes, pauses or moves, its consumers are affected. Consumers outside the review are not seen. Declare a planned move in planning__proposed_workspace_moves to see what it would change (ARCH-021).",
+            cards=[(F, "Dependency Links"), (F, "Upstream Workspaces"), (F, "Production Consumers"),
+                   (F, "Cross-Region Links")],
+            slicers=[(_IMPACT, "upstream_workspace_name", "Upstream workspace"),
+                     (_IMPACT, "downstream_environment", "Consumer environment")], slicer_row=2,
+            chart_rows=[_row(260,
+                             _bar("Consumers by Upstream Workspace", _IMPACT, "upstream_workspace_name",
+                                  "Dependency Links", weight=2),
+                             _donut("Links by Consumer Environment", _IMPACT, "downstream_environment", "Dependency Links"),
+                             _donut("Links by Consumer Type", _IMPACT, "downstream_item_type", "Dependency Links"))],
+            tables=[dict(title="Who reads from whom", entity=_IMPACT, sort="upstream_workspace_name", weight=6,
+                         columns=["upstream_workspace_name", "upstream_environment", "downstream_workspace_name",
+                                  "downstream_environment", "downstream_critical", "downstream_item_name",
+                                  "downstream_item_type", "crosses_capacity", "crosses_region"]),
+                    dict(title="Planned workspace moves", entity=F, sort="workspace_name", weight=4,
+                         where=[(F, "rule_id", ["ARCH-021"]), (F, "status", ["info", "missing_evidence"])],
+                         columns=["workspace_name", "status", "review_suggested", "next_action"])]),
+        "planning": dict(
+            description="Candidate SKUs to load-test from the load FUAM observed (OPS-011) and what a planned SKU would meet (OPS-012); no price or cost is read, so check FCA before you change a SKU. Below, the recovery you declared for critical workspaces (REL-004) and what would slow it (REL-005).",
+            cards=[(F, "Capacities Assessed for Fit"), (F, "Capacities With a Candidate SKU"), (F, "Planned SKU Conflicts"),
+                   (F, "Critical Workspaces"), (F, "Recovery Gaps"), (F, "Recovery Dependencies to Review")],
+            slicers=[(_FIT, "fit", "SKU fit"), (_RECOVERY, "readiness_status", "Recovery")], slicer_row=2,
+            chart_rows=[_row(230,
+                             _donut("Capacities by SKU Fit", _FIT, "fit", "Capacities Assessed for Fit"),
+                             _bar("Planned SKUs by Verdict", _FIT, "proposal_verdict", "Capacities Assessed for Fit"),
+                             _donut("Critical Workspaces by Recovery", _RECOVERY, "readiness_status", "Critical Workspaces",
+                                    colors=STATUS_COLORS))],
+            tables=[dict(title="Capacity SKU fit", entity=_FIT, sort="capacity_name", weight=5,
+                         columns=["capacity_name", "sku", "minimum_sku", "fit", "candidate_sku", "p95_load_ratio",
+                                  "over_limit_ratio", "proposed_sku", "proposal_verdict", "proposal_codes",
+                                  "quota_sufficient"]),
+                    dict(title="Critical workspace recovery", entity=_RECOVERY, sort="workspace_name", weight=5,
+                         columns=["workspace_name", "readiness_status", "missing_declarations", "rto_hours", "rpo_hours",
+                                  "restore_tested_on", "git_connected", "dependency_codes", "procedure_url"])]),
     }
 
 

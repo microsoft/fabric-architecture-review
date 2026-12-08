@@ -24,6 +24,7 @@ ITEM_METRICS = "capacity_metrics_by_item_by_operation_by_day"
 KIND_METRICS = "capacity_metrics_by_item_kind_by_day"
 ORG_LINKS = "widelyshared_organization_links"
 REFRESHES = "capacity_refreshable_details"
+TIMEPOINTS = "capacity_metrics_by_timepoint"
 # Daily metrics describe a finished day, so they may lag the connection's freshness limit by one day.
 DAILY_GRACE_HOURS = 24
 
@@ -293,6 +294,34 @@ def _model_lookup(env: Env) -> dict[str, Any]:
             "freshness_status": _freshness(newest, env)}
 
 
+def _capacity_load(env: Env) -> dict[str, Any]:
+    """Per capacity, three aggregates of its time points relative to its SKU. No CU value or time point is kept."""
+    headroom = float(env.thresholds["operations"]["capacity_fit_headroom_ratio"]) * 100
+    rows = []
+    for ids in _chunks(env.capacity_ids):
+        for row in _rows(env, (
+            "SELECT CapacityId, COUNT(TotalCUUsagePercentage) AS timepoint_count, "
+            "COUNT(DISTINCT CAST(TimePoint AS DATE)) AS observed_days, "
+            "SUM(CASE WHEN TotalCUUsagePercentage > 100 THEN 1 ELSE 0 END) AS over_limit_count, "
+            f"SUM(CASE WHEN TotalCUUsagePercentage > {headroom:.4f} THEN 1 ELSE 0 END) AS above_headroom_count, "
+            "MAX(p95) AS p95_load_percent FROM (SELECT CapacityId, TimePoint, TotalCUUsagePercentage, "
+            "PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY TotalCUUsagePercentage) OVER (PARTITION BY CapacityId) AS p95 "
+            f"FROM dbo.{TIMEPOINTS} WHERE LOWER(CapacityId) IN ({ids}) AND TimePoint >= '{env.window_cutoff}') AS timepoints "
+            "GROUP BY CapacityId"
+        ), {"CapacityId", "timepoint_count", "observed_days", "over_limit_count", "above_headroom_count",
+            "p95_load_percent"}):
+            rows.append({"capacity_id": _guid(row["CapacityId"]), "timepoint_count": int(row["timepoint_count"] or 0),
+                         "observed_days": int(row["observed_days"] or 0),
+                         "over_limit_count": int(row["over_limit_count"] or 0),
+                         "above_headroom_count": int(row["above_headroom_count"] or 0),
+                         "p95_load_percent": float(row["p95_load_percent"]) if row["p95_load_percent"] is not None else None})
+    newest = _utc(_rows(env, f"SELECT MAX(TimePoint) AS newest FROM dbo.{TIMEPOINTS}", {"newest"})[0]["newest"])
+    return {"rows": rows, "observed_at": newest.isoformat() if newest else None,
+            "freshness_status": _freshness(newest, env, daily=True),
+            "window_days": env.thresholds["operations"]["window_days"],
+            "headroom_ratio": env.thresholds["operations"]["capacity_fit_headroom_ratio"]}
+
+
 FUAM_FAMILIES = {
     "workspace_activity": ("activities", _activity),
     "item_age": ("active_items", _item_age),
@@ -305,10 +334,11 @@ FUAM_FAMILIES = {
     "refresh_health": (REFRESHES, _refresh_health),
     "model_usage": (ITEM_METRICS, _model_usage),
     "model_lookup": ("active_items", _model_lookup),
+    "capacity_load": (TIMEPOINTS, _capacity_load),
 }
 
 
-ENRICHMENT_FAMILIES = frozenset({*FUAM_FAMILIES, "capacity_tags"})
+ENRICHMENT_FAMILIES = frozenset({*FUAM_FAMILIES, "capacity_tags", "capacity_quota"})
 
 
 def _family(table: str, builder: Callable[[], dict[str, Any]], connection: dict[str, Any]) -> dict[str, Any]:
@@ -372,3 +402,42 @@ def fca_capacity_tags(
                 "observed_at": None, "freshness_status": "unknown", "mapped_capacity_count": len(mapping)}
 
     return _family("focus", build, connection)
+
+
+def fca_capacity_quota(
+    query: Callable[[str], list[dict[str, Any]]], connection: dict[str, Any], subscriptions: set[str], now: datetime,
+) -> dict[str, Any]:
+    """The latest Fabric capacity quota (CU) of the subscriptions that hold a mapped capacity, per region.
+
+    Read from FCA's optional quota feature. Only the quota limit and usage are selected; no cost column is read.
+    """
+    env = Env(query, connection, {}, set(), set(), now)
+
+    def build() -> dict[str, Any]:
+        if not subscriptions:
+            raise Unavailable("capacity_resource_bridge_missing")
+        rows, newest, seen = [], None, set()
+        for ids in _chunks({canonical_id(value, "FCA subscription") for value in subscriptions}):
+            for row in _rows(env, (
+                "SELECT s.SubId AS SubId, q.RegionId AS RegionId, q.[Limit] AS quota_limit, q.[Usage] AS quota_usage, "
+                "q.CollectionTimestamp AS collected_at FROM dbo.quota_fabric q "
+                "JOIN dbo.subscriptions s ON s.SubscriptionKey = q.SubscriptionKey "
+                f"WHERE q.QuotaId = 'CapacityQuota' AND LOWER(s.SubId) IN ({ids}) "
+                "AND q.DateKey = (SELECT MAX(r.DateKey) FROM dbo.quota_fabric r "
+                "WHERE r.SubscriptionKey = q.SubscriptionKey AND r.QuotaId = 'CapacityQuota')"
+            ), {"SubId", "RegionId", "quota_limit", "quota_usage", "collected_at"}):
+                identity = (canonical_id(str(row["SubId"]).lower(), "FCA subscription"), str(row["RegionId"] or "").lower())
+                if identity in seen or not identity[1]:
+                    raise Unavailable("incompatible_identity")
+                seen.add(identity)
+                collected = _utc(row["collected_at"])
+                newest = max(filter(None, (newest, collected)), default=None)
+                rows.append({"subscription_id": identity[0], "region": identity[1],
+                             "quota_limit": int(row["quota_limit"]) if row["quota_limit"] is not None else None,
+                             "quota_usage": int(row["quota_usage"]) if row["quota_usage"] is not None else None})
+        if not rows:
+            raise Unavailable("no_quota_snapshot")
+        return {"rows": rows, "observed_at": newest.isoformat() if newest else None,
+                "freshness_status": _freshness(newest, env)}
+
+    return _family("quota_fabric", build, connection)

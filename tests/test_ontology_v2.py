@@ -187,3 +187,14 @@ def test_ontology_keys_join_the_run_to_the_ids_and_are_empty_when_a_part_is_miss
     assert ontology_key("run1", "o1", "w1") == "run1|o1|w1"
     assert ontology_key("run1", "") is None and ontology_key("run1", None) is None and ontology_key("", "ws1") is None
     assert {"workspace_key", "capacity_key", "model_key"} <= KEY_COLUMNS
+
+
+def test_workspace_dependencies_link_to_the_workspace_they_read_from_without_ambiguous_paths():
+    dependency = next(entity for entity in ENTITIES if entity.name == "WorkspaceDependency")
+    assert dependency.table == "gold_dependency_impact" and dependency.key_column == "dependency_key"
+    links = [(r.source, r.target, r.source_column) for r in RELATIONSHIPS if r.source == "WorkspaceDependency"]
+    assert links == [("WorkspaceDependency", "Workspace", "upstream_workspace_key")]
+    # Two active relationships between the same two tables would make the backing model ambiguous.
+    tables = {entity.name: entity.table for entity in ENTITIES}
+    pairs = [(tables[r.source], tables[r.target]) for r in RELATIONSHIPS]
+    assert len(pairs) == len(set(pairs))

@@ -275,3 +275,61 @@ def test_thresholds_library_carries_scope_and_policy_variables_as_text():
                    for key in entries}
     assert policy_keys <= by_name.keys()
     assert all(by_name[name]["type"] == "String" for name in policy_keys)
+
+
+# --- planning and recovery declarations ---------------------------------------------------------
+
+def planned(scope=None, planning=None, recovery=None):
+    values = declarations(scope=scope)
+    values["planning"].update(planning or {})
+    values["recovery"].update(recovery or {})
+    return declared_profiles(values)
+
+
+def test_planning_and_recovery_attach_to_the_entities_they_name():
+    profiles = planned(
+        scope={"production_workspace_ids": PROD_WS, "critical_workspace_ids": f"{PROD_WS}, {OTHER_WS}"},
+        planning={"proposed_workspace_moves": f"{PROD_WS}={NONPROD_CAP.upper()}",
+                  "proposed_capacity_skus": f"{PROD_CAP}=f32", "minimum_capacity_skus": f"{PROD_CAP}=F16"},
+        recovery={"recovery_time_objective_hours": f"{PROD_WS}=4", "recovery_point_objective_hours": f"{PROD_WS}=0.5",
+                  "procedure_urls": f"{PROD_WS}=https://contoso.sharepoint.com/recovery",
+                  "last_restore_test_dates": f"{PROD_WS}=2026-10-01"})
+    workspaces = {entry["id"]: entry for entry in profiles["workspaces"]}
+    assert workspaces[PROD_WS] == {
+        "id": PROD_WS, "profile": {"environment": "production", "reason": "Declared in the policy variables."},
+        "critical": True, "proposed_capacity_id": NONPROD_CAP,
+        "recovery": {"rto_hours": 4.0, "rpo_hours": 0.5, "procedure_url": "https://contoso.sharepoint.com/recovery",
+                     "restore_tested_on": "2026-10-01"}}
+    assert workspaces[OTHER_WS] == {"id": OTHER_WS, "critical": True}
+    assert profiles["capacities"] == [{"id": PROD_CAP, "proposed_sku": "F32", "minimum_sku": "F16"}]
+    config = local_configuration()
+    config["profiles"] = profiles
+    validate_configuration(config)
+    declared = resolve_rule(config, "REL-004", {"id": PROD_WS, "capacityId": PROD_CAP})["declared"]
+    assert (declared["critical"], declared["proposed_sku"], declared["recovery"]["rto_hours"]) == (True, "F32", 4.0)
+
+
+@pytest.mark.parametrize("groups, message", [
+    ({"recovery": {"recovery_time_objective_hours": f"{PROD_WS}=4"}}, "not in scope.critical_workspace_ids"),
+    ({"scope": {"critical_workspace_ids": f"{PROD_WS} {PROD_WS}"}}, "more than once"),
+    ({"planning": {"proposed_workspace_moves": PROD_WS}}, "<guid>=<value>"),
+    ({"planning": {"proposed_workspace_moves": f"{PROD_WS}=not-a-guid"}}, "GUID"),
+    ({"planning": {"proposed_capacity_skus": f"{PROD_CAP}=P1"}}, "Fabric F SKUs"),
+    ({"planning": {"minimum_capacity_skus": f"{PROD_CAP}=F64 {PROD_CAP}=F32"}}, "more than once"),
+    ({"scope": {"critical_workspace_ids": PROD_WS}, "recovery": {"recovery_point_objective_hours": f"{PROD_WS}=-1"}},
+     "nonnegative number"),
+    ({"scope": {"critical_workspace_ids": PROD_WS}, "recovery": {"procedure_urls": f"{PROD_WS}=http://contoso.com"}},
+     "https"),
+    ({"scope": {"critical_workspace_ids": PROD_WS}, "recovery": {"last_restore_test_dates": f"{PROD_WS}=2026-02-30"}},
+     "valid date"),
+])
+def test_malformed_planning_or_recovery_declarations_stop_the_run(groups, message):
+    with pytest.raises(ValueError, match=message):
+        planned(**groups)
+
+
+def test_without_planning_or_recovery_declarations_nothing_is_declared():
+    config = configuration()
+    declared = resolve_rule(config, "REL-004", {"id": PROD_WS, "capacityId": PROD_CAP})["declared"]
+    assert declared == {"critical": False, "proposed_capacity_id": None, "recovery": {}, "proposed_sku": None,
+                        "minimum_sku": None}

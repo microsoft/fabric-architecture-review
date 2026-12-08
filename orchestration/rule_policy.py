@@ -15,8 +15,9 @@ from analyzers.far_profile import ACTIVE_RULE_IDS, RULE_KINDS, TENANT_SETTING_NA
 
 # Controls that need no declared requirement: structural checks of definitions, the
 # workspace-state check, the FUAM published-to-web check and the tenant-setting controls,
-# which evaluate the recorded tenant settings.
-UNDECLARED_CONTROLS = frozenset({"ARCH-004", "ARCH-005", "GOV-003", "SEC-006", *TENANT_SETTING_NAMES})
+# which evaluate the recorded tenant settings. REL-004 is evaluated for the workspaces declared
+# critical and is not applicable to every other workspace.
+UNDECLARED_CONTROLS = frozenset({"ARCH-004", "ARCH-005", "GOV-003", "SEC-006", "REL-004", *TENANT_SETTING_NAMES})
 
 # Declared requirements a rule can evaluate. Rules absent from this mapping
 # (ARCH-004, ARCH-005 and every signal/coverage rule) accept no policy.
@@ -47,6 +48,7 @@ SCOPED_THRESHOLDS = {
     "ARCH-008": {"monolith_max_items": ("architecture", "monolith_max_items")},
     "ARCH-009": {"description_coverage_min_ratio": ("architecture", "description_coverage_min_ratio")},
     "ARCH-014": {"cross_workspace_dependency_max": ("architecture", "cross_workspace_dependency_max")},
+    "ARCH-021": {"capacity_concentration_max_ratio": ("operations", "capacity_concentration_max_ratio")},
     "GOV-001": {"min_admins": ("governance", "min_admins")},
     "GOV-004": {"naming_pattern": ("governance", "naming_pattern"),
                 "naming_coverage_min_ratio": ("governance", "naming_coverage_min_ratio")},
@@ -72,6 +74,12 @@ SCOPED_THRESHOLDS = {
     "SEC-009": {"broad_access_max_principals": ("security", "broad_access_max_principals")},
     "SEC-010": {"gateway_min_version": ("security", "gateway_min_version")},
     "SEC-012": {"label_min_ratio": ("security", "label_min_ratio")},
+    "OPS-011": {"window_days": ("operations", "window_days"),
+                "capacity_fit_headroom_ratio": ("operations", "capacity_fit_headroom_ratio"),
+                "capacity_fit_over_limit_max_ratio": ("operations", "capacity_fit_over_limit_max_ratio")},
+    "OPS-012": {"window_days": ("operations", "window_days"),
+                "capacity_fit_headroom_ratio": ("operations", "capacity_fit_headroom_ratio")},
+    "REL-004": {"restore_test_max_age_days": ("operations", "restore_test_max_age_days")},
 }
 
 
@@ -151,6 +159,14 @@ def validate_rule_threshold(key: str, value: Any) -> None:
 
 # Signals that are judged for declared production workspaces only, so no other workspace is read for them.
 PRODUCTION_ONLY_SIGNALS = frozenset({"OPS-010", "REL-003", "SEC-020", "SEC-021"})
+# Rules judged only for what you declared: a planned move, a planned SKU, or a critical workspace. Every other
+# workspace or capacity is not applicable to them, so no evidence is read for it.
+DECLARED_SUBJECT_RULES = {
+    "ARCH-021": lambda declared: bool(declared["proposed_capacity_id"]),
+    "OPS-012": lambda declared: bool(declared["proposed_sku"]),
+    "REL-004": lambda declared: declared["critical"],
+    "REL-005": lambda declared: declared["critical"],
+}
 
 
 def evidence_demanded(rule_id: str, resolved: dict[str, Any]) -> bool:
@@ -163,6 +179,8 @@ def evidence_demanded(rule_id: str, resolved: dict[str, Any]) -> bool:
     if resolved["applicability"] != "applicable":
         return False
     if rule_id in PRODUCTION_ONLY_SIGNALS and resolved["environment"] != "production":
+        return False
+    if rule_id in DECLARED_SUBJECT_RULES and not DECLARED_SUBJECT_RULES[rule_id](resolved["declared"]):
         return False
     if RULE_KINDS[rule_id] == "control" and rule_id not in UNDECLARED_CONTROLS:
         policy = resolved["policy"]
@@ -200,4 +218,11 @@ def resolve_rule(config: dict[str, Any], rule_id: str, workspace: dict[str, Any]
     )
     for key, (group, name) in SCOPED_THRESHOLDS.get(rule_id, {}).items():
         result["thresholds"].setdefault(key, config["thresholds"][group][name])
+    result["declared"] = {
+        "critical": ws.get("critical") is True,
+        "proposed_capacity_id": ws.get("proposed_capacity_id"),
+        "recovery": dict(ws.get("recovery") or {}),
+        "proposed_sku": capacity.get("proposed_sku"),
+        "minimum_sku": capacity.get("minimum_sku"),
+    }
     return result

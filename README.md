@@ -5,6 +5,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE.TXT)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 
+> ⚠️ Caution: The FAR solution accelerator is not an official Microsoft product! It is a solution
+> accelerator, which can help you review the architecture, governance and security of your Fabric
+> estate. Consequently, there is no official support provided, and there remains a potential risk
+> of failures.
+
 Assess the architecture, governance and security of your Microsoft Fabric estate.
 FAR reviews workspace design, configuration and access, then explains each finding
 and the next action to take. It does not query customer business rows.
@@ -22,19 +27,19 @@ Optional workspace-owner reports restrict each reader to their authorized worksp
 Start with one test workspace. **An empty workspace scope includes all workspaces
 the review identity can access.**
 
-See the [2026.11.2 release notes](CHANGELOG.md#2026112) for this version.
+See the [2026.12.0 release notes](CHANGELOG.md#2026120) for this version.
 
 ## What FAR reviews
 
-70 rules cover five dimensions. Only assessed controls affect the score.
+75 rules cover five dimensions. Only assessed controls affect the score.
 Signals highlight areas to investigate; missing evidence is never a pass.
 
 | Dimension | Examples |
 | --- | --- |
-| Architecture | Workspace boundaries, hosting, storage modes, pipeline/notebook contracts and dependencies |
+| Architecture | Workspace boundaries, hosting, storage modes, pipeline/notebook contracts, dependencies and the impact of a planned workspace move |
 | Governance | Administrator continuity, naming, documentation, endorsement and sensitivity labels |
-| Operations | Source control, deployment pipelines, capacity state and optional activity signals |
-| Reliability | Production concentration, pipeline failure paths and dependencies on non-production |
+| Operations | Source control, deployment pipelines, capacity state, optional activity signals and capacity SKU fit |
+| Reliability | Production concentration, pipeline failure paths, dependencies on non-production and the recovery readiness of critical workspaces |
 | Security | Sharing, direct access, tenant settings, network controls, OneLake roles and semantic-model RLS/OLS |
 
 Declare production workspaces and required policies before interpreting results.
@@ -58,6 +63,10 @@ for examples, semantic-model security checks and optional role details.
 - **FUAM and FCA:** enrich the review with activity, capacity and sharing evidence.
   Without these connections, their rules are not applicable; FAR does not collect
   replacement monitoring or financial data.
+- **Change impact, capacity fit and recovery readiness:** see what changed since the
+  previous review and which workspaces read from each other, assess a planned workspace
+  move or SKU change, and check the recovery you declare for critical workspaces. Each
+  judges only what you declare. See the [planning and recovery declarations](docs/far-policy-configuration.md#5-planning-and-recovery-declarations-thresholds-library).
 - **Workspace-owner reporting:** provide a separate, secured view for approved
   administrators. Follow the [owner access guide](docs/workspace-owner-report.md).
 - **Targeted reviews:** use FUAM to select workspaces and optionally notify their
@@ -69,7 +78,8 @@ for examples, semantic-model security checks and optional role details.
 
 Start with the report's **Action plan**. Resolve evidence gaps, review failures,
 and use **Items to review** to identify affected items. Re-run the same scope after
-making changes. Compare results only when the review version and configuration match.
+making changes, then open **Changes** to see what was resolved. Compare results only
+when the review version and configuration match.
 
 The central report, app and Agent are for the review team, not an owner-only audience.
 Review metadata can be sensitive even though business rows, source code and filter

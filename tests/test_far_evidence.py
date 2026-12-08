@@ -148,8 +148,13 @@ def test_fca_only_queries_explicit_resource_mapping(snapshot):
     snapshot["configuration"]["sources"]["fca"].update(enabled=True, workspace_id=WORKSPACE, lakehouse_id=OTHER)
     snapshot["configuration"]["profiles"]["capacities"] = [{"id": CAPACITY, "arm_resource_id": ARM}]
     calls = []
+    subscription = ARM.split("/")[2]
     def query(source, statement):
         calls.append((source, statement))
+        if "FROM dbo.quota_fabric" in statement:
+            assert subscription.lower() in statement and "cost" not in statement.casefold()
+            return [{"SubId": subscription, "RegionId": "westeurope", "quota_limit": 64, "quota_usage": 8,
+                     "collected_at": NOW}]
         assert ("FROM dbo.resources" in statement or "FROM dbo.focus" in statement) and ARM in statement
         if "dbo.focus" in statement:
             return [{"ResourceId": ARM, "Tags": '{"owner": "x"}'}]
@@ -158,9 +163,11 @@ def test_fca_only_queries_explicit_resource_mapping(snapshot):
     row = result["tables"]["far_evidence_capacity_resources"][0]
     assert row["capacity_id"] == CAPACITY
     assert row["freshness_status"] == "unknown"
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert result["rule_facts"]["capacity_tags"]["rows"] == [{"capacity_id": CAPACITY, "tag_names": ["owner"]}]
-    assert "capacity_tags" in ENRICHMENT_FAMILIES
+    assert result["rule_facts"]["capacity_quota"]["rows"] == [
+        {"subscription_id": subscription.lower(), "region": "westeurope", "quota_limit": 64, "quota_usage": 8}]
+    assert {"capacity_tags", "capacity_quota"} <= ENRICHMENT_FAMILIES
 
 
 def test_failing_fact_queries_are_isolated_per_family_and_never_raise(snapshot):

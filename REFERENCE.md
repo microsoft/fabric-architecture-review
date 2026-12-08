@@ -111,6 +111,7 @@ location. See [Configure the review](docs/far-policy-configuration.md).
 | FUAM/FCA connections | [sources.yaml](config/sources.yaml) | `<prefix>_Connections` Variable Library |
 | Thresholds | [thresholds.yaml](config/thresholds.yaml) | `<prefix>_Thresholds` Variable Library |
 | Scope and policy declarations | [policy.yaml](config/policy.yaml) | `<prefix>_Thresholds` Variable Library |
+| Planning and recovery declarations | [policy.yaml](config/policy.yaml) (`planning`, `recovery`) | `<prefix>_Thresholds` Variable Library |
 | Scope and report labels | `.env.far` | Pipeline parameters |
 
 Local `.env.far` settings:
@@ -162,7 +163,7 @@ of live feature coverage or owner access isolation.
 
 ## Rule catalogue
 
-The [rule reference](docs/checklist-reference.md) describes the 70 rules,
+The [rule reference](docs/checklist-reference.md) describes the 75 rules,
 [methodology](docs/methodology.md) explains scoring, and
 [architectural evidence](docs/native-evidence.md) lists what is collected for each rule.
 Production and purpose are declared in [policy.yaml](config/policy.yaml), never

@@ -13,7 +13,8 @@
 # Where each part came from, and why a fallback happened, is recorded in the run. FUAM holds a
 # daily snapshot, so something changed since its last transfer is not in it.
 # The connected modules also enable the rules that need them (GOV-006 to GOV-009, OPS-002 to
-# OPS-005, SEC-006 and SEC-019). Those rules are not applicable while the module is disabled and
+# OPS-005, OPS-011, SEC-006 and SEC-019; OPS-011 and OPS-012 also use FCA's regional capacity quota).
+# Those rules are not applicable while the module is disabled and
 # report missing evidence when its data is stale; a module that is absent never triggers API
 # collection of its monitoring or financial data.
 #

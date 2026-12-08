@@ -81,6 +81,14 @@ operations:
   # REL-001. Flag production when more than this share (0 to 1) of the declared production workspaces
   # run on one capacity. Example: 0.8 means more than four in five.
   capacity_concentration_max_ratio: 0.8
+  # OPS-011 and OPS-012 (FUAM). Share (0 to 1) of a SKU's capacity that the 95th-percentile load may
+  # reach on a candidate SKU. Example: 0.8 keeps a fifth of the capacity free for bursts.
+  capacity_fit_headroom_ratio: 0.8
+  # OPS-011 (FUAM). Share (0 to 1) of time points above the SKU limit beyond which a larger SKU is
+  # a candidate. Example: 0.01 means more than one time point in a hundred.
+  capacity_fit_over_limit_max_ratio: 0.01
+  # REL-004. A restore test older than this many days no longer counts as tested.
+  restore_test_max_age_days: 180
 
 security:
   # SEC-009. More direct (non-group) principals than this is flagged; prefer groups.

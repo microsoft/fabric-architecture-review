@@ -71,6 +71,7 @@ FAMILIES = {
     "GOV-009": ("capacity_tags",), "OPS-002": ("item_operations",),
     "OPS-003": ("item_operations", "capacity_totals"), "OPS-004": ("capacity_throttling",),
     "SEC-006": ("publish_to_web",), "OPS-005": ("refresh_health",), "OPS-007": ("item_operations", "capacity_totals"), "SEC-019": ("org_links",),
+    "OPS-011": ("capacity_load",),
 }
 
 

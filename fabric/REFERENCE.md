@@ -20,10 +20,14 @@ Open **Fabric Arch Review - Governance** after a successful review:
 | Dependencies | Inspect relationships between items |
 | Rule catalogue | Understand each rule, its requirements and configuration |
 | Evidence coverage / Trends | Check available sources and compare compatible reviews |
+| Changes | See what is new, resolved or still open since the previous review of the same rule logic and workspaces |
+| Dependency impact | See which workspaces read from each other and what a planned move would change |
+| Capacity fit & recovery | Find candidate SKUs to load-test and check the recovery of critical workspaces |
 
 Only assessed controls affect the score. Signals indicate areas to investigate.
 Missing evidence is not a pass; **No assessable controls** means no valid score.
-Compare reviews only when their version and configuration match.
+Compare reviews only when their version and configuration match. **Changes** stays empty
+after an upgrade until a second review with the same rule logic and the same workspaces has run.
 
 When [role details](../docs/far-policy-configuration.md#role-detail-optional) are enabled,
 right-click a model on **Model security** and select **Drill through > Model roles**.
@@ -36,8 +40,9 @@ Do not grant source access merely to let someone view a report.
 
 | Information | Includes |
 | --- | --- |
-| Review results | Scope, scores, findings, affected items and recommendations |
-| Estate inventory | Workspaces, capacities, items, storage and dependencies |
+| Review results | Scope, scores, findings, affected items, recommendations and the changes since the previous review |
+| Estate inventory | Workspaces, capacities, items, storage and dependencies, including which workspaces read from each other |
+| Capacity fit and recovery | Candidate SKUs to load-test, planned SKU verdicts and the declared recovery of critical workspaces |
 | Model security | Observed RLS/OLS posture and optional role details |
 | Evidence coverage | Collection status, source and freshness |
 | Rule catalogue | Purpose, requirements and remediation guidance |
@@ -57,6 +62,8 @@ Try questions such as:
 - "Which failed controls should we address first?"
 - "Which findings are missing evidence or policy declarations?"
 - "Which models require RLS, and could their definitions be inspected?"
+- "What is new since the previous review?"
+- "Which workspaces would be affected if we paused this workspace's capacity?"
 
 Check the review date, evidence coverage and cited sources. An Agent answer is not
 an independent security or performance assessment. Republish the Agent after upgrading
@@ -80,7 +87,8 @@ Follow the [owner report guide](../docs/workspace-owner-report.md) and
 ## Ontology
 
 The optional Fabric IQ ontology shows capacities, workspaces, items and their
-relationships. Enable **Users can create Ontology (preview) items** in tenant
+relationships, including the semantic models and dataflows that read from another
+workspace. Enable **Users can create Ontology (preview) items** in tenant
 settings before deploying it.
 
 After a review, open the ontology and select **Manage graph > Materialize**.

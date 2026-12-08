@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 PROFILE_ID = "far-architecture-v1"
-PROFILE_LOGIC_VERSION = 10
+PROFILE_LOGIC_VERSION = 11
 
 # Rule kinds: a *control* can pass or fail and contributes to the score; a *signal*
 # is non-scored architectural context; *coverage* reports whether the evidence a
@@ -26,13 +26,15 @@ _GROUPS = {
         "OPS-001",
         "SEC-001", "SEC-002", "SEC-003", "SEC-004", "SEC-005", "SEC-006", "SEC-007", "SEC-008",
         "SEC-024", "SEC-025",
+        "REL-004",
     ),
     "signal": (
         "ARCH-008", "ARCH-009", "ARCH-010", "ARCH-011", "ARCH-012", "ARCH-013", "ARCH-014",
-        "ARCH-015", "ARCH-016", "ARCH-017", "ARCH-018", "ARCH-019",
+        "ARCH-015", "ARCH-016", "ARCH-017", "ARCH-018", "ARCH-019", "ARCH-021",
         "GOV-004", "GOV-005", "GOV-006", "GOV-007", "GOV-008", "GOV-009",
         "OPS-002", "OPS-003", "OPS-004", "OPS-005", "OPS-006", "OPS-007", "OPS-008", "OPS-009", "OPS-010",
-        "REL-001", "REL-002", "REL-003",
+        "OPS-011", "OPS-012",
+        "REL-001", "REL-002", "REL-003", "REL-005",
         "SEC-009", "SEC-010", "SEC-011", "SEC-012", "SEC-013",
         "SEC-014", "SEC-015", "SEC-016", "SEC-017", "SEC-018", "SEC-019", "SEC-020", "SEC-021", "SEC-022", "SEC-023",
         "SEC-026",
@@ -91,11 +93,11 @@ JUDGED_SETTING_NAMES = {**TENANT_SETTING_NAMES, **TENANT_SIGNAL_SETTINGS, **TENA
 # native baseline never depends on them.
 ENRICHMENT_SOURCES = {
     "GOV-006": "fuam", "GOV-007": "fuam", "GOV-008": "fuam", "GOV-009": "fca",
-    "OPS-002": "fuam", "OPS-003": "fuam", "OPS-004": "fuam", "OPS-005": "fuam", "OPS-007": "fuam",
+    "OPS-002": "fuam", "OPS-003": "fuam", "OPS-004": "fuam", "OPS-005": "fuam", "OPS-007": "fuam", "OPS-011": "fuam",
     "SEC-006": "fuam", "SEC-019": "fuam",
 }
 # Rules about a capacity as a whole. One finding per capacity; every workspace on it points to that finding.
-CAPACITY_RULES = frozenset({"OPS-004", "OPS-008", "OPS-009"})
+CAPACITY_RULES = frozenset({"OPS-004", "OPS-008", "OPS-009", "OPS-011", "OPS-012"})
 # Rules evaluated once per review, not once per workspace.
 TENANT_RULES = frozenset({*JUDGED_SETTING_NAMES, "GOV-006", "GOV-009", "GOV-010", "SEC-010", "SEC-027", "ARCH-016", "REL-001"})
 
@@ -108,6 +110,7 @@ PROFILE_SHA256 = hashlib.sha256(json.dumps({
             "analyzers/far_profile.py", "analyzers/far_review.py", "analyzers/structural_contracts.py",
             "analyzers/native_rules.py", "analyzers/enrichment_rules.py", "analyzers/rule_support.py", "orchestration/rule_policy.py", "config/review-checklist.yaml", "config/analyzer-registry.yaml",
             "analyzers/model_security_rules.py", "collectors/model_security.py",
+            "analyzers/change_impact_rules.py", "analyzers/capacity_fit_rules.py", "analyzers/recovery_rules.py",
         )
     },
 }, sort_keys=True).encode()).hexdigest()

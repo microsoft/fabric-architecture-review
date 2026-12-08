@@ -201,6 +201,42 @@ GOLD_TABLES = [
         _c("deployed_version"), _c("latest_version"), _c("update_available", "boolean"),
         _c("status"), _c("update_note"), _c("repo_url"), _c("branch"), _c("checked_at", "dateTime"),
     ], "Deployment version context."),
+    _table("gold_finding_changes", [
+        _c("rule_id"), _c("title"), _c("dimension"), _c("severity"), _c("subject_scope"), _c("subject_id"),
+        _c("subject_name"), *_WORKSPACE, _c("previous_status"), _c("current_status"), _c("change"),
+        _c("previous_run_id"), _c("previous_run_timestamp", "dateTime"), _c("configuration_changed", "boolean"),
+    ], "How each finding changed since the latest review captured before it that ran the same rule logic on the same workspaces: new_issue, "
+       "resolved, still_open, no_longer_assessed (could not be decided this time, never fixed), status_changed, unchanged, "
+       "new_subject or no_longer_reviewed. Empty when no comparable review "
+       "exists. configuration_changed says the declarations differ, so a change may come from them."),
+    _table("gold_dependency_impact", [
+        _c("upstream_workspace_id"), _c("upstream_workspace_name"), _c("upstream_environment"),
+        _c("upstream_critical", "boolean"), _c("upstream_capacity_id"), _c("upstream_in_review", "boolean"),
+        _c("downstream_workspace_id"), _c("downstream_workspace_name"), _c("downstream_environment"),
+        _c("downstream_critical", "boolean"), _c("downstream_capacity_id"), _c("downstream_item_id"),
+        _c("downstream_item_name"), _c("downstream_item_type"), _c("crosses_capacity", "boolean"),
+        _c("crosses_region", "boolean"),
+    ], "One row per semantic model or dataflow that reads from another workspace, per workspace it reads from: what "
+       "changes or stops when the upstream workspace does. From the administrator scan; consumers outside the review "
+       "scope are not seen, and the absence of a row does not prove independence."),
+    _table("gold_capacity_fit", [
+        _c("capacity_id"), _c("capacity_name"), _c("sku"), _c("region"), _c("minimum_sku"),
+        _c("fit_status"), _c("fit"), _c("candidate_sku"), _c("p95_load_ratio", "double"),
+        _c("over_limit_ratio", "double"), _c("observed_days", "int64"), _c("proposed_sku"), _c("proposal_status"),
+        _c("proposal_verdict"), _c("proposal_codes"), _c("quota_checked", "boolean"), _c("quota_sufficient", "boolean"),
+        _c("quota_remaining_units", "int64"), _c("review_suggested"),
+    ], "Per capacity, from OPS-011 and OPS-012: whether the load FUAM observed suggests a larger or smaller F SKU to "
+       "load-test, and what a planned SKU would meet. Load is a share of the SKU (no compute value is stored), quota "
+       "comes from FCA, and no price or cost is read. A candidate, never a sizing decision."),
+    _table("gold_recovery_readiness", [
+        *_WORKSPACE, _c("capacity_id"), _c("capacity_name"), _c("environment"), _c("in_review", "boolean"),
+        _c("readiness_status"), _c("missing_declarations"), _c("rto_hours", "double"), _c("rpo_hours", "double"),
+        _c("procedure_url"), _c("restore_tested_on"), _c("restore_test_age_days", "int64"),
+        _c("git_connected", "boolean"), _c("upstream_workspace_count", "int64"),
+        _c("upstream_without_declared_recovery", "int64"), _c("upstream_in_other_region", "int64"),
+        _c("dependency_codes"), _c("review_suggested"),
+    ], "One row per workspace declared critical: the recovery you declared (REL-004) and what would slow it (REL-005). "
+       "What you declare, not a test the review runs; in_review is false when the workspace is outside this review."),
 ]
 
 # Single-column keys for the estate ontology. A table holds one row per entity per run, so an ID is not
@@ -220,6 +256,10 @@ ONTOLOGY_KEYS: Dict[str, Dict[str, tuple]] = {
     "gold_owner_edges": {"assignment_key": ("owner_id", "workspace_id"), "owner_key": ("owner_id",),
                          "workspace_key": ("workspace_id",)},
     "gold_rules": {"rule_key": ("rule_id",)},
+    "gold_dependency_impact": {"dependency_key": ("downstream_item_id", "upstream_workspace_id"),
+                               "upstream_workspace_key": ("upstream_workspace_id",),
+                               "downstream_workspace_key": ("downstream_workspace_id",)},
+    "gold_recovery_readiness": {"workspace_key": ("workspace_id",)},
 }
 
 
